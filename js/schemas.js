@@ -3,15 +3,15 @@ import { D, get, save, remove, related } from './db.js';
 import { addDays, sleepMinutes, hm, medStock, goalAt, cycleInfo } from './calc.js';
 import { form, ask, toast, fail, today, fRel, fDate, fShort, num, dur, plural, DOW3 } from './ui.js';
 
-export const CATS = ['Saúde', 'Fitness', 'Autocuidado', 'Intelectual', 'Produtividade', 'Pessoal'];
+export const CATS = ['Saúde', 'Autocuidado', 'Intelectual', 'Produtividade', 'Pessoal'];
 export const TASKCATS = ['Estudos', 'Trabalho', 'Casa', 'Saúde', 'Finanças', 'Pessoal'];
 const merged = (base, type) => () => [...new Set([...base, ...D[type].map(r => r.category).filter(Boolean)])];
 export const QUALITY = [['1', 'Péssima'], ['2', 'Ruim'], ['3', 'Regular'], ['4', 'Boa'], ['5', 'Excelente']];
 export const MOOD = [['1', 'Muito baixa'], ['2', 'Baixa'], ['3', 'Média'], ['4', 'Boa'], ['5', 'Muito boa']];
-export const AREAS = [['saude', 'Saúde'], ['fitness', 'Fitness'], ['autocuidado', 'Autocuidado'], ['intelectual', 'Intelectual'], ['produtividade', 'Produtividade'], ['disciplina', 'Disciplina'], ['pessoal', 'Desenvolvimento pessoal']];
-export const AREA_HINT = { saude: 'hidratação, sono, disposição', fitness: 'exercícios, evolução física', autocuidado: 'pele e cabelo', intelectual: 'livros, leitura, aprendizados', produtividade: 'tarefas, organização', disciplina: 'consistência dos hábitos', pessoal: 'conquistas, dificuldades, mudanças' };
-export const AUTO = [['water', 'Meta de água atingida'], ['sleep', 'Sono registrado'], ['exercise', 'Exercício registrado'], ['reading', 'Leitura registrada'], ['careM', 'Rotina da manhã concluída'], ['careN', 'Rotina da noite concluída']];
-export const METRICS = [['habit', 'Dias em que concluí um hábito'], ['water', 'Dias com a meta de água atingida'], ['sleep', 'Dias com sono registrado'], ['exercise', 'Sessões de exercício'], ['pages', 'Páginas lidas'], ['minutes', 'Minutos de leitura'], ['care', 'Dias com rotina de autocuidado'], ['manual', 'Marcar eu mesmo a cada dia']];
+export const AREAS = [['saude', 'Saúde'], ['autocuidado', 'Autocuidado'], ['intelectual', 'Intelectual'], ['produtividade', 'Produtividade'], ['disciplina', 'Disciplina'], ['pessoal', 'Desenvolvimento pessoal']];
+export const AREA_HINT = { saude: 'hidratação, sono, disposição', autocuidado: 'pele e cabelo', intelectual: 'estudos, aprendizados', produtividade: 'tarefas, organização', disciplina: 'consistência dos hábitos', pessoal: 'conquistas, dificuldades, mudanças' };
+export const AUTO = [['water', 'Meta de água atingida'], ['sleep', 'Sono registrado'], ['careM', 'Rotina da manhã concluída'], ['careN', 'Rotina da noite concluída']];
+export const METRICS = [['habit', 'Dias em que concluí um hábito'], ['water', 'Dias com a meta de água atingida'], ['sleep', 'Dias com sono registrado'], ['care', 'Dias com rotina de autocuidado'], ['manual', 'Marcar eu mesmo a cada dia']];
 export const DIARY = [['q1', 'O que mudou na minha rotina?'], ['q2', 'Qual hábito consegui incorporar?'], ['q3', 'Do que mais me orgulho?'], ['q4', 'O que ainda preciso melhorar?'], ['q5', 'Como estou me sentindo em relação à minha evolução?'], ['q6', 'Quais são minhas próximas metas?']];
 export const BOOKST = [['quero', 'Quero ler'], ['lendo', 'Lendo'], ['concluido', 'Concluído'], ['abandonado', 'Abandonado']];
 export const HAIR = ['Hidratação', 'Nutrição', 'Reconstrução'];
@@ -29,22 +29,28 @@ export const SCH = {
   habits: {
     one: 'Hábito', many: 'Hábitos', icon: 'list', route: 'habitos', gender: 'o',
     fields: [
-      { k: 'name', label: 'Nome', required: true, ph: 'Ex.: caminhar' },
+      { k: 'name', label: 'Nome', required: true, ph: 'Ex.: passar fio dental' },
       { k: 'kind', label: 'Tipo', type: 'chips', required: true, def: 'build', options: [['build', 'Criar'], ['reduce', 'Reduzir ou abandonar']] },
       { k: 'category', label: 'Categoria', type: 'combo', required: true, options: merged(CATS, 'habits'), ph: 'Escolha ou escreva' },
-      { k: 'auto', label: 'Concluir sozinho com', type: 'select', none: 'Não, eu marco', options: AUTO, show: v => v.kind === 'build', hint: 'O hábito é marcado a partir do que você registrar naquela área.' },
-      { k: 'freq', label: 'Frequência', type: 'chips', required: true, def: 'daily', options: [['daily', 'Todos os dias'], ['days', 'Dias escolhidos'], ['weekly', 'Vezes por semana']], check: (x, v) => (v.kind === 'reduce' && x === 'weekly' ? 'Para reduzir um hábito, use todos os dias ou dias escolhidos.' : '') },
+      { k: 'auto', label: 'Concluir sozinho com', type: 'select', none: 'Não, eu marco', options: AUTO, show: v => v.kind === 'build' && v.freq !== 'months', hint: 'O hábito é marcado a partir do que você registrar naquela área.' },
+      { k: 'freq', label: 'Frequência', type: 'chips', required: true, def: 'daily', options: [['daily', 'Todos os dias'], ['days', 'Dias escolhidos'], ['weekly', 'Vezes por semana'], ['months', 'A cada X meses']], check: (x, v) => (v.kind === 'reduce' && (x === 'weekly' || x === 'months') ? 'Para reduzir um hábito, use todos os dias ou dias escolhidos.' : '') },
+      { k: 'every', label: 'Repetir a cada quantos meses', type: 'number', int: true, required: true, min: 1, max: 60, def: 2, show: v => v.freq === 'months' },
+      { k: 'last', label: 'Última vez que fez', type: 'date', show: v => v.freq === 'months', check: notFuture, hint: 'A próxima data é contada a partir daqui. Em branco: fica pendente desde a data de início.' },
+      { k: 'perDay', label: 'Vezes por dia', type: 'number', int: true, min: 1, max: 50, show: v => (v.freq === 'daily' || v.freq === 'days') && v.kind === 'build' && !v.auto, hint: 'Ex.: 5 para o fio dental após as refeições. Cada toque conta uma vez.' },
       { k: 'days', label: 'Dias da semana', type: 'days', required: true, def: [], show: v => v.freq === 'days' },
       { k: 'weekTarget', label: 'Meta semanal', type: 'number', required: true, min: 1, max: 100000, def: 3, show: v => v.freq === 'weekly', hint: 'Em quais dias, você decide durante a semana.' },
-      { k: 'target', label: 'Meta diária', type: 'number', min: 0.1, max: 100000, show: v => v.freq !== 'weekly' && v.kind === 'build' && !v.auto, hint: 'Em branco: basta marcar como feito.' },
+      { k: 'target', label: 'Meta diária', type: 'number', min: 0.1, max: 100000, show: v => (v.freq === 'daily' || v.freq === 'days') && v.kind === 'build' && !v.auto && !(v.perDay > 1), hint: 'Em branco: basta marcar como feito.' },
       { k: 'limit', label: 'Limite por dia', type: 'number', min: 0, max: 100000, show: v => v.kind === 'reduce', hint: 'Em branco: o objetivo é evitar. Com número: até esse valor conta como dentro do limite.' },
-      { k: 'unit', label: 'Unidade', ph: 'Ex.: minutos, páginas, vezes', show: v => !v.auto },
+      { k: 'unit', label: 'Unidade', ph: 'Ex.: minutos, páginas, vezes', show: v => !v.auto && v.freq !== 'months' && !(v.perDay > 1) },
       { k: 'time', label: 'Horário desejado', type: 'time' },
       { k: 'remind', type: 'toggle', label: 'Lembrete', text: 'Incluir nos lembretes', show: v => !!v.time },
       { k: 'start', label: 'Data de início', type: 'date', required: true, def: today }, notes(),
     ],
-    to: r => ({ ...r, weekTarget: r.freq === 'weekly' ? r.target : undefined, target: r.freq === 'weekly' ? null : r.target }),
-    from: v => { const { weekTarget, ...r } = v; return { ...r, target: v.freq === 'weekly' ? weekTarget : v.target }; },
+    to: r => ({ ...r, weekTarget: r.freq === 'weekly' ? r.target : undefined, target: r.freq === 'weekly' ? null : r.target, perDay: r.counter ? r.target : undefined }),
+    from: v => {
+      const { weekTarget, perDay, ...r } = v, counter = perDay > 1;
+      return { ...r, counter, unit: counter ? 'vezes' : v.unit, target: v.freq === 'weekly' ? weekTarget : counter ? perDay : v.target };
+    },
     title: r => r.name, sub: r => `${r.category} · ${habitFreq(r)}`,
   },
   water: {
@@ -191,6 +197,8 @@ export const SCH = {
 export function habitFreq(h) {
   const u = h.unit ? ' ' + h.unit : '';
   if (h.freq === 'weekly') return `${num(h.target, 1)}${u || 'x'} por semana`;
+  if (h.freq === 'months') return `a cada ${plural(h.every, 'mês', 'meses')}`;
+  if (h.counter) return `${h.freq === 'days' ? daysText(h.days) : 'todos os dias'} · ${num(h.target)} vezes por dia`;
   const f = h.freq === 'days' ? daysText(h.days) : 'todos os dias';
   return f + (h.kind === 'reduce' && h.limit !== null && h.limit !== undefined ? ` · até ${num(h.limit, 1)}${u}` : h.target ? ` · ${num(h.target, 1)}${u}` : '');
 }

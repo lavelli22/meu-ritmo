@@ -1,6 +1,6 @@
 // Lembretes: aviso dentro do app enquanto ele está aberto e arquivo de Calendário (.ics) para avisar com o app fechado.
 import { D } from './db.js';
-import { addDays, dow, diffDays } from './calc.js';
+import { addDays, dow, diffDays, monthsDue } from './calc.js';
 import { today, toast } from './ui.js';
 import { daysText } from './schemas.js';
 
@@ -9,7 +9,10 @@ const BY = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
 export function reminders() {
   const t = today(), s = D.settings, out = [];
   const live = r => !(r.end && r.end < t);
-  for (const h of D.habits) if (h.remind && h.time && live(h)) out.push({ id: h.id, title: h.name, time: h.time, days: h.freq === 'days' ? h.days : [], start: h.start, end: h.end, when: h.freq === 'days' ? daysText(h.days) : 'todos os dias' });
+  for (const h of D.habits) if (h.remind && h.time && live(h)) {
+    if (h.freq === 'months') { const due = monthsDue(D, h, t), d = due > t ? due : t; out.push({ id: h.id, title: h.name, time: h.time, once: true, start: d, when: d.split('-').reverse().join('/') }); }
+    else out.push({ id: h.id, title: h.name, time: h.time, days: h.freq === 'days' ? h.days : [], start: h.start, end: h.end, when: h.freq === 'days' ? daysText(h.days) : 'todos os dias' });
+  }
   for (const m of D.meds) if (m.remind && live(m) && m.freq !== 'demanda') for (const time of m.times || []) out.push({ id: `${m.id}-${time.replace(':', '')}`, title: `${m.name} · ${m.dose}`, private: true, time, days: m.freq === 'dias' ? m.days : [], interval: m.freq === 'intervalo' ? m.interval : 1, start: m.start, end: m.end, when: m.freq === 'dias' ? daysText(m.days) : m.freq === 'intervalo' ? `a cada ${m.interval} dias` : 'todos os dias' });
   for (const k of D.tasks) if (k.remind && k.time && !k.done && k.date >= t) out.push({ id: k.id, title: k.title, time: k.time, once: true, start: k.date, when: k.date });
   const fixed = (id, title, time) => time && out.push({ id, title, time, days: [], start: '2020-01-01', when: 'todos os dias' });

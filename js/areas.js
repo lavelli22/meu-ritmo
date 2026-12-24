@@ -1,7 +1,7 @@
 // Telas das áreas: agenda, água, sono, autocuidado, medicações, exercícios, leitura, conhecimento, metas e conquistas.
 import * as C from './calc.js';
 import { D, get, save, saveMany, saveSettings, remove } from './db.js';
-import { SCH, edit, HAIR, lab, QUALITY, BOOKST, METRICS, MOOD } from './schemas.js';
+import { SCH, edit, HAIR, lab, QUALITY, METRICS, MOOD } from './schemas.js';
 import { esc, icon, today, num, pct, dur, fDate, fShort, fLong, fMonth, fMon, fRel, plural, DOW3, toast, form, ask, bars, sleepBands, meter } from './ui.js';
 import { S, page, card, seg, segv, filterChips, add, empty, btn, stat, listOf, recent, rowOf, fmtW, waterButtons, moodPick, slotRow, taskRow, top3, render, go } from './app.js';
 
@@ -20,6 +20,7 @@ function agenda() {
     const w = C.weekStart(d), rows = D.tasks.filter(x => x.date === d && !x.top && ok(x)).sort(sort), late = d === t ? D.tasks.filter(x => !x.done && x.date < t && ok(x)) : [];
     const due = D.tasks.filter(x => x.due === d && x.date !== d && !x.done && ok(x)), hair = D.hairPlan.filter(h => h.date === d);
     const hs = D.habits.filter(h => h.time && C.habitScheduled(h, d));
+    const redo = D.habits.filter(h => h.freq === 'months' && C.habitActive(h, d) && d >= t && C.monthsDue(D, h, t) === d);
     body = `<div class="week"><button class="ib" data-a="agd:${C.addDays(d, -7)}" aria-label="Semana anterior">${icon('left')}</button>${C.range(w, C.addDays(w, 6)).map(x => { const n = D.tasks.filter(k => k.date === x && !k.done).length; return `<button data-a="agd:${x}" class="${x === d ? 'on' : ''} ${x === t ? 'now' : ''}" aria-label="${esc(fLong(x))}, ${plural(n, 'tarefa aberta', 'tarefas abertas')}"><span>${DOW3[C.dow(x)]}</span><b>${+x.slice(8)}</b><i>${'<u></u>'.repeat(Math.min(3, n))}</i></button>`; }).join('')}<button class="ib" data-a="agd:${C.addDays(d, 7)}" aria-label="Próxima semana">${icon('right')}</button></div>
     ${filterChips('tasks', cats)}
     ${card('Top 3 do dia', top3(d))}
@@ -27,6 +28,7 @@ function agenda() {
     ${late.length ? card('De dias anteriores', `<ul class="list">${late.map(taskRow).join('')}</ul><button class="link" data-a="bring:${t}">Trazer todas para hoje</button>`) : ''}
     ${due.length ? card('Prazos deste dia', `<ul class="list">${due.map(taskRow).join('')}</ul>`) : ''}
     ${hs.length || hair.length ? card('Também neste dia', `<ul class="list">${hs.sort((a, b) => a.time.localeCompare(b.time)).map(h => `<li class="row"><button class="grow" data-a="habit:${esc(h.id)}~${d}"><b>${esc(h.time)} · ${esc(h.name)}</b><span>Hábito</span></button></li>`).join('')}${hair.map(h => rowOf('hairPlan', h)).join('')}</ul>`) : ''}
+    ${redo.length ? card('Para refazer neste dia', `<ul class="list">${redo.map(h => rowOf('habits', h)).join('')}</ul>`) : ''}
     ${d <= t ? btn('Planejar amanhã', 'tomorrow', 'ghost wide') : d === C.addDays(t, 1) && D.tasks.some(x => !x.done && x.date <= t) ? btn('Trazer pendências para este dia', 'bring:' + d, 'ghost wide') : ''}`;
   } else if (mode === 'tarefas') {
     const st = segv('tst', 'abertas'), rows = D.tasks.filter(x => ok(x) && (st === 'abertas' ? !x.done : x.done)).sort(st === 'abertas' ? (a, b) => a.date.localeCompare(b.date) || sort(a, b) : (a, b) => (b.doneAt || '').localeCompare(a.doneAt || ''));
@@ -97,50 +99,19 @@ function medicacoes() {
   return page('Suplementos e medicações', '', seg('med', [['hoje', 'Uso'], ['cadastro', 'Cadastro'], ['historico', 'Histórico']]) + body + '<p class="hint center">O app organiza o que você cadastra. Ele não recomenda medicamentos, doses nem mudanças de tratamento.</p>', 'areas');
 }
 
-/* ---------- Exercícios ---------- */
-function exercicios() {
-  const t = today(), w = C.weekStart(t), s = C.summary(D, w, C.addDays(w, 6), t);
-  const weeks = [7, 6, 5, 4, 3, 2, 1, 0].map(i => { const a = C.addDays(w, -7 * i), n = C.summary(D, a, C.addDays(a, 6), t).exercises; return { label: fShort(a), tip: 'Semana de ' + fShort(a), value: n || null }; });
-  const ms = [...D.measures].sort((a, b) => a.date.localeCompare(b.date)), K = [['weight', 'Peso', 'kg'], ['waist', 'Cintura', 'cm'], ['hip', 'Quadril', 'cm'], ['arm', 'Braço', 'cm'], ['thigh', 'Coxa', 'cm']];
-  const evo = K.map(([k, l, u]) => { const v = ms.filter(m => m[k]); return v.length > 1 ? `<tr><th>${l}</th><td>${num(v[0][k], 1)}</td><td>${num(v[v.length - 1][k], 1)}</td><td>${diffText(v[v.length - 1][k], v[0][k], x => num(x, 1) + ' ' + u)}</td></tr>` : ''; }).join('');
-  return page('Exercícios', '', `${card('Esta semana', `<div class="stats">${stat(num(s.exercises), s.exercises === 1 ? 'sessão' : 'sessões')}${stat(num(s.exerciseDays), s.exerciseDays === 1 ? 'dia' : 'dias')}${stat(dur(s.exerciseMinutes), 'de movimento')}</div>${btn('Registrar exercício', 'new:exercises', 'wide')}`)}
-  ${card('Frequência', bars(weeks, { every: 2, fmt: v => plural(v, 'sessão', 'sessões'), title: 'Sessões por semana' }))}
-  ${card('Registros', listOf('exercises', recent('exercises'), { max: 6 }), add('exercises'))}
-  ${card('Evolução física', `${evo ? `<table><thead><tr><th></th><th>Primeira</th><th>Última</th><th>Diferença</th></tr></thead><tbody>${evo}</tbody></table>` : ''}${listOf('measures', recent('measures'), { none: 'Medidas são opcionais. Você também pode anotar força, fôlego e flexibilidade.' })}`, add('measures'))}`, 'areas');
-}
-
-/* ---------- Leitura ---------- */
-function leitura() {
-  const t = today(), mode = segv('leitura', 'visao'), gd = C.goalAt(D.settings.readDay, t), gm = C.goalAt(D.settings.readMonth, t), r = C.readingSum(D, t), ms = C.monthStart(t), mo = C.summary(D, ms, C.monthEnd(t), t);
-  let body = '';
-  if (mode === 'visao') {
-    const [a, b] = span('leit'), reading = D.books.filter(x => x.status === 'lendo'), unit = segv('leitu', 'pages');
-    const months = [5, 4, 3, 2, 1, 0].map(i => { const m = C.addMonths(ms, -i), s = C.summary(D, m, C.monthEnd(m), t); return { label: fMon(m), tip: fMonth(m), value: s.readDays ? s.pages : null }; });
-    body = `${card('Metas', `<div class="goalrow"><span>Hoje</span><b>${num(r.pages)}${gd ? ' de ' + num(gd) : ''} páginas</b></div>${gd ? meter(r.pages / gd, 'Meta diária') : ''}<div class="goalrow"><span>${esc(fMonth(t))}</span><b>${num(mo.pages)}${gm ? ' de ' + num(gm) : ''} páginas</b></div>${gm ? meter(mo.pages / gm, 'Meta mensal') : ''}<p class="sub">${dur(r.minutes)} hoje · ${dur(mo.readMinutes)} no mês</p>${btn('Registrar leitura', 'new:readings', 'wide')}`, '<button class="link" data-a="readgoals">Definir</button>')}
-    ${reading.length ? card('Lendo agora', reading.map(bookCard).join('')) : ''}
-    ${card('Evolução', `${per('leit')}${seg('leitu', [['pages', 'Páginas'], ['minutes', 'Tempo']])}${bars(dayBars(a, b, d => { const x = C.readingSum(D, d); return x.n ? x[unit] : null; }), { goal: unit === 'pages' ? gd : null, fmt: unit === 'pages' ? v => plural(v, 'página', 'páginas') : dur, title: unit === 'pages' ? 'Páginas por dia' : 'Tempo por dia' })}${bars(months, { fmt: v => plural(v, 'página', 'páginas'), title: 'Páginas por mês' })}`)}
-    ${card('Sessões', listOf('readings', recent('readings')), add('readings'))}`;
-  } else if (mode === 'livros') {
-    const f = S.filter.books, rows = recent('books').filter(b => !f || lab(BOOKST, b.status) === f);
-    body = `${filterChips('books', BOOKST.map(b => b[1]), 'Todos')}${rows.length ? rows.map(b => `<section class="card">${bookCard(b)}</section>`).join('') : empty('Nenhum livro aqui.')}${btn('Novo livro', 'new:books', 'wide')}`;
-  } else body = card('Frases e reflexões', listOf('quotes', recent('quotes'), { max: 30, none: 'Guarde trechos e pensamentos dos seus livros.' }), add('quotes', 'Nova'));
-  return page('Leitura', '', seg('leitura', [['visao', 'Visão geral'], ['livros', 'Livros'], ['frases', 'Frases']]) + body, 'areas');
-}
-const bookCard = b => { const p = C.bookPage(D, b), m = C.sum(D.readings.filter(r => r.bookId === b.id).map(r => +r.minutes || 0)); return `<div class="book"><button class="grow plain" data-a="edit:books~${esc(b.id)}"><b>${esc(b.title)}</b><span>${esc(SCH.books.sub(b))}</span></button>${b.pages ? meter(p / b.pages, 'Progresso do livro') : ''}<p class="sub">${b.pages ? `página ${num(p)} de ${num(b.pages)}` : `${num(p)} páginas lidas`}${m ? ' · ' + dur(m) : ''}${b.finished && b.status === 'concluido' ? ' · concluído em ' + fDate(b.finished) : ''}</p>${b.status === 'lendo' ? `<div class="linkrow"><button class="link" data-a="new:readings~book:${esc(b.id)}">Registrar leitura</button><button class="link" data-a="new:quotes~book:${esc(b.id)}">Guardar frase</button><button class="link" data-a="bookdone:${esc(b.id)}">Concluir</button></div>` : ''}</div>`; };
-
 /* ---------- Conhecimento, metas, conquistas ---------- */
 function conhecimento() {
   const f = S.filter.knowledge, rows = recent('knowledge').filter(k => !f || k.kind === f), t = today();
   return page('Conhecimento do dia', 'O que você aprendeu hoje?', `${filterChips('knowledge', [...new Set(D.knowledge.map(k => k.kind))], 'Todos')}${card(C.on(D, 'knowledge', t).length ? 'Guardados' : 'Hoje ainda está em branco', rows.length ? `<ul class="list">${rows.slice(0, 40).map(r => `<li class="row"><button class="grow" data-a="edit:knowledge~${esc(r.id)}"><b>${esc(r.title)}</b>${r.text ? `<p class="clip">${esc(r.text)}</p>` : ''}<span>${esc(SCH.knowledge.sub(r))}</span></button></li>`).join('')}</ul>${rows.length > 40 ? '<button class="link" data-a="go:lista/knowledge">Ver todos</button>' : ''}` : empty('Conceitos, curiosidades, ideias e aprendizados ficam aqui.'), add('knowledge', 'Novo'))}`, 'areas');
 }
 function metas() {
-  const t = today(), mode = segv('metas', 'ativas'), all = recent('goals').map(g => ({ g, p: C.goalProgress(D, g, t) }));
+  const t = today(), mode = segv('metas', 'ativas'), all = recent('goals').filter(g => METRICS.some(m => m[0] === g.metric)).map(g => ({ g, p: C.goalProgress(D, g, t) }));
   const rows = all.filter(({ p }) => (mode === 'ativas' ? ['ativa', 'futura'].includes(p.status) : !['ativa', 'futura'].includes(p.status)));
   return page('Metas e desafios', '', `${seg('metas', [['ativas', 'Em andamento'], ['historico', 'Histórico']])}${rows.map(({ g, p }) => { const mark = g.metric === 'manual' && p.status === 'ativa', did = D.goalLogs.some(l => l.goalId === g.id && l.date === t); return `<section class="card"><button class="grow plain" data-a="edit:goals~${esc(g.id)}"><b>${esc(g.title)}</b><span>${esc(g.metric === 'habit' ? 'Hábito: ' + (get('habits', g.habitId)?.name || '') : lab(METRICS, g.metric))}</span></button><div class="goalrow"><span>${num(p.value)} de ${num(g.target)}</span><b>${pct(p.pct)}</b></div>${meter(p.pct, 'Progresso da meta')}<p class="sub">${p.status === 'alcancada' ? `Alcançada em ${fDate(p.reachedAt)}` : p.status === 'encerrada' ? `Encerrada com ${pct(p.pct)}` : p.status === 'futura' ? `Começa em ${fDate(g.start)}` : `Dia ${p.day} de ${g.days} · até ${fShort(p.end)}`}</p>${p.status === 'alcancada' && g.reward ? `<p class="reward">${icon('medal')}Sua recompensa: ${esc(g.reward)}</p>` : ''}${p.status === 'ativa' ? `<div class="linkrow">${mark ? `<button class="link" data-a="goalmark:${esc(g.id)}">${did ? 'Desmarcar hoje' : 'Marcar hoje'}</button>` : ''}<button class="link" data-a="goalend:${esc(g.id)}">Encerrar</button></div>` : ''}</section>`; }).join('') || empty(mode === 'ativas' ? 'Escolha um desafio de 7, 21, 30 ou 90 dias.' : 'As metas alcançadas ou encerradas aparecem aqui.')}${mode === 'ativas' ? btn('Nova meta', 'new:goals', 'wide') : ''}`, 'areas');
 }
 const conquistas = () => page('Conquistas', 'Símbolos de constância. Sem pressa e sem ranking.', `<div class="medals">${C.achievements(D, today()).map(a => `<div class="${a.won ? 'won' : ''}">${icon(a.icon)}<b>${esc(a.title)}</b><span>${esc(a.text)}</span><small>${a.won ? 'Recebida' : `${num(a.value)} de ${num(a.target)}`}</small></div>`).join('')}</div>`, 'areas');
 
-export const AREAS_SCREENS = { agenda, agua, sono, cuidado, medicacoes, exercicios, leitura, conhecimento, metas, conquistas };
+export const AREAS_SCREENS = { agenda, agua, sono, cuidado, medicacoes, conhecimento, metas, conquistas };
 const setSteps = async (p, d, status) => {
   const rows = C.careSteps(D, p, d).filter(s => !s.optional && C.careState(D, s.id, d) === 'none').map(s => ({ stepId: s.id, date: d, status }));
   if (rows.length) await saveMany('careLogs', rows);
@@ -156,8 +127,6 @@ export const AREA_ACTIONS = {
   hairplan: () => form({ title: 'Montar cronograma', saveLabel: 'Criar cronograma', intro: '<p class="hint box">Você escolhe a ordem e o intervalo. As datas podem ser editadas depois, uma a uma.</p>', fields: [{ k: 'start', label: 'Primeiro cuidado', type: 'date', required: true, def: today }, { k: 'every', label: 'Intervalo', type: 'number', int: true, required: true, min: 1, max: 60, def: 7, unit: 'dias' }, ...[1, 2, 3, 4].map(i => ({ k: 's' + i, label: `${i}º cuidado`, type: 'select', none: i === 1 ? 'Escolha' : 'Nenhum', required: i === 1, options: HAIR })), { k: 'times', label: 'Repetir a sequência', type: 'number', int: true, required: true, min: 1, max: 12, def: 1, unit: 'vezes' }], onSave: async v => { const s = [v.s1, v.s2, v.s3, v.s4].filter(Boolean), rows = []; for (let i = 0; i < s.length * v.times; i++) rows.push({ kind: s[i % s.length], date: C.addDays(v.start, i * v.every), done: false }); await saveMany('hairPlan', rows); toast(plural(rows.length, 'cuidado planejado', 'cuidados planejados')); } }),
   extra: (id, d) => edit('medLogs', null, { medId: id, date: d, units: get('meds', id).units || 1 }),
   refill: id => { const m = get('meds', id), st = C.medStock(D, m); form({ title: 'Repor estoque', intro: `<p class="sub">${esc(m.name)}${st !== null ? ` · hoje: ${num(st, 2)}` : ''}</p>`, fields: [{ k: 'n', label: 'Quantidade que entrou', type: 'number', required: true, min: 0.01, max: 100000 }], onSave: v => save('meds', { ...m, stock: (st === null ? 0 : m.stock) + v.n, stockAt: st === null ? Date.now() : m.stockAt }) }); },
-  readgoals: () => { const t = today(); form({ title: 'Metas de leitura', values: { d: C.goalAt(D.settings.readDay, t), m: C.goalAt(D.settings.readMonth, t) }, fields: [{ k: 'd', label: 'Páginas por dia', type: 'number', int: true, min: 1, max: 5000 }, { k: 'm', label: 'Páginas por mês', type: 'number', int: true, min: 1, max: 100000 }], onSave: v => saveSettings({ readDay: C.setGoal(D.settings.readDay, t, v.d), readMonth: C.setGoal(D.settings.readMonth, t, v.m) }) }); },
-  bookdone: async id => { await save('books', { ...get('books', id), status: 'concluido', finished: today() }); toast('Livro concluído. Parabéns!'); },
   goalmark: async id => { const l = D.goalLogs.find(x => x.goalId === id && x.date === today()); if (l) await remove('goalLogs', l.id); else await save('goalLogs', { goalId: id, date: today() }); },
   goalend: async id => { if (await ask('Encerrar esta meta?', 'Ela vai para o histórico com o progresso alcançado até aqui.', 'Encerrar')) await save('goals', { ...get('goals', id), closedAt: today() }); },
 };

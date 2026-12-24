@@ -41,6 +41,7 @@ const stateText = (h, s) => {
   if (h.auto === 'water' && s.state !== 'none') return `${num(s.value)} de ${num(s.target)} ml`;
   if (h.auto && s.state === 'partial') return `${num(s.value)} de ${num(s.target)}`;
   if (h.auto) return s.state === 'none' ? 'Marca sozinho quando você registrar' : lab(AUTO, h.auto);
+  if (h.freq === 'months') return s.state === 'done' ? 'Feito' : habitFreq(h);
   if (h.target && h.freq !== 'weekly') return `${num(s.value, 1)} de ${num(h.target, 1)}${u}`;
   return h.time ? h.time : h.category;
 };
@@ -64,7 +65,7 @@ function notices() {
 }
 function hoje() {
   const d = S.date, isT = d === today(), st = C.dayStats(D, d), sk = C.streak(D, today());
-  const hs = D.habits.filter(h => C.habitScheduled(h, d) || C.habitDay(D, h, d).state !== 'none' || (h.freq === 'weekly' && C.habitActive(h, d) && !C.habitWeek(D, h, d).met));
+  const hs = D.habits.filter(h => C.habitScheduled(h, d) || C.habitDay(D, h, d).state !== 'none' || (h.freq === 'weekly' && C.habitActive(h, d) && !C.habitWeek(D, h, d).met) || (h.freq === 'months' && C.habitActive(h, d) && C.monthsDue(D, h, d) <= d));
   const byTime = (a, b) => (a.time || '99').localeCompare(b.time || '99') || a.name.localeCompare(b.name);
   const pend = hs.filter(h => ['none', 'partial'].includes(C.habitDay(D, h, d).state)).sort(byTime), closed = hs.filter(h => !pend.includes(h)).sort(byTime);
   const w = C.waterTotal(D, d), g = C.waterGoal(D, d), slots = C.medSlots(D, d), sl = C.sleepOn(D, d);
@@ -80,7 +81,7 @@ function hoje() {
   ${slots.length ? card('Suplementos e medicações', `<ul class="list">${slots.map(x => slotRow(x, d)).join('')}</ul>`, '<button class="link" data-a="go:medicacoes">Detalhes</button>') : ''}
   ${card('Autocuidado', `<div class="pair">${[['manha', 'Manhã', cM, 'sun'], ['noite', 'Noite', cN, 'moon']].map(([k, l, c, i]) => `<button data-a="care:${k}~${d}">${icon(i)}<b>${l}</b><span>${c.total ? `${c.done} de ${c.total}` : 'sem etapas'}</span></button>`).join('')}</div>`)}
   ${card('Sono e disposição', `${sl === null ? `<button class="slot" data-a="new:sleep~${d}">${icon('plus')}Registrar como dormiu</button>` : `<ul class="list">${C.on(D, 'sleep', d).map(r => rowOf('sleep', r)).join('')}</ul>`}<p class="lbl">Disposição durante o dia</p>${moodPick(d)}`, '<button class="link" data-a="go:sono">Detalhes</button>')}
-  ${card(ws === C.weekStart(today()) ? 'Resumo da semana' : 'Resumo daquela semana', `<div class="stats">${stat(pct(wk.rate), 'hábitos', wk.recorded ? `${wk.recorded} registros` : '')}${stat(wk.water === null ? 'sem dados' : fmtW(wk.water), 'água por dia')}${stat(dur(wk.sleep), 'sono por noite')}${stat(num(wk.exercises), wk.exercises === 1 ? 'exercício' : 'exercícios')}</div>`, '<button class="link" data-a="report">Relatório</button>')}`;
+  ${card(ws === C.weekStart(today()) ? 'Resumo da semana' : 'Resumo daquela semana', `<div class="stats">${stat(pct(wk.rate), 'hábitos', wk.recorded ? `${wk.recorded} registros` : '')}${stat(wk.water === null ? 'sem dados' : fmtW(wk.water), 'água por dia')}${stat(dur(wk.sleep), 'sono por noite')}</div>`, '<button class="link" data-a="report">Relatório</button>')}`;
 }
 export const fmtW = ml => (D.settings.waterUnit === 'L' ? num(ml / 1000, 2) + ' L' : num(ml) + ' ml');
 
@@ -89,7 +90,7 @@ function habitos() {
   const cats = [...new Set(D.habits.map(h => h.category))], f = S.filter.habits, mode = segv('habits', 'ativos'), t = today();
   const rows = D.habits.filter(h => (!f || h.category === f) && (mode === 'ativos' ? !(h.end && h.end < t) && h.kind !== 'reduce' : mode === 'reduzir' ? !(h.end && h.end < t) && h.kind === 'reduce' : h.end && h.end < t));
   return page('Hábitos', plural(D.habits.filter(h => !(h.end && h.end < t)).length, 'ativo', 'ativos'), `${seg('habits', [['ativos', 'Criar'], ['reduzir', 'Reduzir'], ['arquivo', 'Pausados']])}${filterChips('habits', cats)}
-  ${rows.length ? rows.map(h => { const sk = C.habitStreak(D, h, t), p = C.habitPeriod(D, h, C.addDays(t, -29), t, t); return `<button class="card habc" data-a="habit:${esc(h.id)}~${t}"><b>${esc(h.name)}</b><span>${esc(h.category)} · ${esc(habitFreq(h))}${h.time ? ' · ' + esc(h.time) : ''}</span><div class="mini">${C.range(C.addDays(t, -20), t).map(d => { const s = C.habitDay(D, h, d); return `<i class="${s.state}"></i>`; }).join('')}</div><small>${sk.current ? `sequência de ${num(sk.current)} ${sk.unit}` : 'sem sequência em curso'} · 30 dias: ${pct(p.rate)}</small></button>`; }).join('') : empty(mode === 'arquivo' ? 'Nenhum hábito pausado.' : mode === 'reduzir' ? 'Nenhum hábito a reduzir ou abandonar.' : 'Nenhum hábito por aqui ainda.')}
+  ${rows.length ? rows.map(h => { const sk = C.habitStreak(D, h, t), p = C.habitPeriod(D, h, C.addDays(t, -29), t, t); return `<button class="card habc" data-a="habit:${esc(h.id)}~${t}"><b>${esc(h.name)}</b><span>${esc(h.category)} · ${esc(habitFreq(h))}${h.time ? ' · ' + esc(h.time) : ''}</span><div class="mini" ${h.freq === 'months' ? 'hidden' : ''}>${C.range(C.addDays(t, -20), t).map(d => { const s = C.habitDay(D, h, d); return `<i class="${s.state}"></i>`; }).join('')}</div><small>${h.freq === 'months' ? `próxima: ${fDate(C.monthsDue(D, h, t))}` : `${sk.current ? `sequência de ${num(sk.current)} ${sk.unit}` : 'sem sequência em curso'} · 30 dias: ${pct(p.rate)}`}</small></button>`; }).join('') : empty(mode === 'arquivo' ? 'Nenhum hábito pausado.' : mode === 'reduzir' ? 'Nenhum hábito a reduzir ou abandonar.' : 'Nenhum hábito por aqui ainda.')}
   ${mode === 'arquivo' ? '' : btn('Novo hábito', 'new:habits' + (mode === 'reduzir' ? '~reduce' : ''), 'wide')}`);
 }
 function habitSheet(id, date) {
@@ -98,10 +99,10 @@ function habitSheet(id, date) {
   const p = C.habitPeriod(D, h, h.start, t, t), qty = !h.auto && (h.target && h.freq !== 'weekly' || (h.freq === 'weekly' && h.unit) || (red && h.limit !== null && h.limit !== undefined)), ended = h.end && h.end < t;
   const m0 = C.monthStart(date);
   const d = sheet(h.name, `<p class="sub">${esc(h.category)} · ${esc(habitFreq(h))}</p>${h.notes ? `<p class="hint box">${esc(h.notes)}</p>` : ''}
-    <p class="lbl">${esc(fRel(date))}</p>${h.auto ? `<p class="hint">Marcado sozinho com: ${esc(lab(AUTO, h.auto).toLowerCase())}.</p>` : ''}
+    ${h.freq === 'months' ? `<p class="hint box">Próxima vez: <b>${esc(fDate(C.monthsDue(D, h, t)))}</b></p>` : ''}<p class="lbl">${esc(fRel(date))}</p>${h.auto ? `<p class="hint">Marcado sozinho com: ${esc(lab(AUTO, h.auto).toLowerCase())}.</p>` : ''}
     ${qty ? `<div class="qty"><label for="qv">Quantidade${h.unit ? ' em ' + esc(h.unit) : ''}</label><input id="qv" inputmode="decimal" value="${log && log.value !== undefined && log.value !== null ? esc(String(log.value).replace('.', ',')) : ''}"><button class="btn" data-q>Registrar</button></div>` : ''}
     <div class="row3"><button class="btn ghost ${s.state === 'done' ? 'on' : ''}" data-s="done" ${h.auto ? 'hidden' : ''}>${red ? 'Evitei' : 'Feito'}</button><button class="btn ghost ${s.state === 'missed' ? 'on' : ''}" data-s="missed" ${h.auto && !['none', 'missed'].includes(s.state) ? 'hidden' : ''}>${red ? 'Aconteceu' : 'Não feito'}</button><button class="btn ghost" data-s="none" ${log ? '' : 'disabled'}>Limpar</button></div>
-    <div class="stats">${stat(num(sk.current), `${sk.unit} seguidos`)}${stat(num(sk.best), 'melhor')}${stat(pct(p.rate), 'conclusão', plural(p.recorded, 'registro', 'registros'))}</div>
+    <div class="stats">${stat(num(sk.current), h.freq === 'months' ? `${sk.unit} registradas` : `${sk.unit} seguidos`)}${stat(num(sk.best), 'melhor')}${stat(pct(p.rate), 'conclusão', plural(p.recorded, 'registro', 'registros'))}</div>
     <p class="lbl">${esc(fMonth(m0))}</p>${heatMonth(m0, C.monthEnd(m0), x => { const y = C.habitDay(D, h, x); return { level: y.state === 'none' ? 'none' : level(y.score), text: { done: 'feito', partial: 'em parte', missed: 'não feito', none: 'sem dados' }[y.state], off: true }; })}
     <div class="row2"><button class="btn ghost" data-pause>${ended ? 'Retomar' : 'Pausar'}</button><button class="btn" data-edit>Editar hábito</button></div>`);
   const put = async (status, value) => { try { if (status === 'none') { if (log) await remove('habitLogs', log.id); } else await setLog(h, date, status, value); d.close(); if (status === 'done') cheer(); } catch (e) { fail(e); } };
@@ -120,8 +121,7 @@ export const cheer = () => { const s = C.dayStats(D, today()); if (s.scheduled &
 /* ================= ÁREAS ================= */
 const AREA_LIST = [['agua', 'Água', 'drop', () => { const w = C.waterTotal(D, today()); return w ? fmtW(w) + ' hoje' : 'sem registro hoje'; }], ['sono', 'Sono e disposição', 'moon', () => { const s = C.sleepOn(D, today()); return s === null ? 'sem registro hoje' : dur(s); }],
   ['cuidado', 'Autocuidado', 'face', () => `${C.on(D, 'careLogs', today()).filter(l => l.status === 'done').length} cuidados hoje`], ['medicacoes', 'Suplementos e medicações', 'pill', () => { const s = C.medSlots(D, today()); return s.length ? `${s.filter(x => x.log?.status === 'taken').length} de ${s.length} hoje` : 'nada previsto hoje'; }],
-  ['exercicios', 'Exercícios', 'run', () => `${num(C.summary(D, C.weekStart(today()), today(), today()).exercises)} nesta semana`], ['leitura', 'Leitura', 'book', () => { const n = D.books.filter(b => b.status === 'lendo').length; return n ? plural(n, 'livro em curso', 'livros em curso') : 'nenhum livro em curso'; }],
-  ['conhecimento', 'Conhecimento do dia', 'bulb', () => plural(D.knowledge.length, 'guardado', 'guardados')], ['metas', 'Metas e desafios', 'flag', () => plural(D.goals.filter(g => C.goalProgress(D, g, today()).status === 'ativa').length, 'ativa', 'ativas')],
+  ['conhecimento', 'Conhecimento do dia', 'bulb', () => plural(D.knowledge.length, 'guardado', 'guardados')], ['metas', 'Metas e desafios', 'flag', () => plural(D.goals.filter(g => !['exercise', 'pages', 'minutes'].includes(g.metric) && C.goalProgress(D, g, today()).status === 'ativa').length, 'ativa', 'ativas')],
   ['jornada', 'Meu antes e depois', 'journey', () => { const c = recent('cycles')[0]; return c ? `dia ${C.cycleInfo(c, today()).day} de 90` : 'comece quando quiser'; }], ['conquistas', 'Conquistas', 'medal', () => plural(C.achievements(D, today()).filter(a => a.won).length, 'recebida', 'recebidas')],
   ['lembretes', 'Lembretes', 'bell', () => plural(reminders().length, 'ligado', 'ligados')], ['ajustes', 'Ajustes e backup', 'gear', () => 'nome, tema, dados']];
 const areas = () => page('Áreas', '', `<div class="areas">${AREA_LIST.map(([r, l, i, f]) => `<button data-a="go:${r}">${icon(i)}<b>${esc(l)}</b><span>${esc(f())}</span></button>`).join('')}</div>`);
@@ -137,8 +137,8 @@ function lista(type) {
 const norm = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const searchText = (type, r) => [SCH[type].title(r), SCH[type].sub(r), r.notes, r.text, r.author, r.brand, r.source, r.result, r.who, r.achieved, r.hard, r.changed, r.q1, r.q2, r.q3, r.q4, r.q5, r.q6].filter(Boolean).join(' ');
 function searchSheet() {
-  const types = ['habits', 'tasks', 'notes', 'knowledge', 'books', 'quotes', 'products', 'skinNotes', 'hairEvents', 'hairPlan', 'meds', 'exercises', 'measures', 'goals', 'cycleGoals', 'wins', 'diary', 'assessments', 'careSteps', 'sleep', 'mood'];
-  const d = sheet('Pesquisar', `<label class="searchbar">${icon('search')}<input type="search" id="gs" placeholder="Hábito, livro, tarefa, anotação" aria-label="Pesquisar em tudo"></label><div id="gr"><p class="hint">Digite ao menos 2 letras.</p></div>`, { cls: 'tall' });
+  const types = ['habits', 'tasks', 'notes', 'knowledge', 'products', 'skinNotes', 'hairEvents', 'hairPlan', 'meds', 'goals', 'cycleGoals', 'wins', 'diary', 'assessments', 'careSteps', 'sleep', 'mood'];
+  const d = sheet('Pesquisar', `<label class="searchbar">${icon('search')}<input type="search" id="gs" placeholder="Hábito, tarefa, anotação" aria-label="Pesquisar em tudo"></label><div id="gr"><p class="hint">Digite ao menos 2 letras.</p></div>`, { cls: 'tall' });
   const inp = $('#gs', d); inp.focus();
   inp.oninput = () => {
     const q = norm(inp.value.trim()); if (q.length < 2) { $('#gr', d).innerHTML = '<p class="hint">Digite ao menos 2 letras.</p>'; return; }
@@ -191,7 +191,7 @@ export function toCsv(type) {
 }
 
 /* ================= AÇÕES ================= */
-const QUICK = [['water', 'Água'], ['sleep', 'Sono'], ['mood', 'Disposição'], ['exercises', 'Exercício'], ['readings', 'Leitura'], ['tasks', 'Tarefa'], ['knowledge', 'Conhecimento'], ['notes', 'Anotação'], ['skinNotes', 'Pele'], ['wins', 'Conquista'], ['diary', 'Diário'], ['habits', 'Hábito']];
+const QUICK = [['water', 'Água'], ['sleep', 'Sono'], ['mood', 'Disposição'], ['tasks', 'Tarefa'], ['knowledge', 'Conhecimento'], ['notes', 'Anotação'], ['skinNotes', 'Pele'], ['wins', 'Conquista'], ['diary', 'Diário'], ['habits', 'Hábito']];
 export const A = {
   go, back: r => (history.length > 1 && S.depth > 0 ? history.back() : go(r)), search: searchSheet,
   seg: (k, v) => { S.seg[k] = v; render(); }, filter: (k, v) => { S.filter[k] = v || ''; render(); }, more: t => { S.offset[t] = (S.offset[t] || 60) + 100; render(); },
@@ -199,13 +199,11 @@ export const A = {
   heat: d => { const s = C.dayStats(D, d), x = sheet(fLong(d), `<div class="stats">${stat(s.done, 'feitos')}${stat(s.partial, 'em parte')}${stat(s.missed, 'não feitos')}${stat(s.none, 'sem dados')}</div><p class="hint">${s.rate === null ? 'Sem registros neste dia. Isso não conta como falha.' : `Conclusão de ${pct(s.rate)} entre os hábitos registrados.`}</p><button class="btn wide" data-open>Abrir este dia</button>`); $('[data-open]', x).onclick = () => { x.close(); S.date = d; go('hoje'); }; },
   quick: () => { const d = sheet('Registrar', `<div class="quickgrid">${QUICK.map(([t, l]) => `<button data-a="new:${t}">${icon(SCH[t].icon)}${esc(l)}</button>`).join('')}</div>`); d.addEventListener('click', e => e.target.closest('[data-a]') && d.close()); },
   new: (type, p = '') => {
-    if (['readings', 'quotes'].includes(type) && !D.books.length) { toast('Cadastre um livro primeiro.'); type = 'books'; p = ''; }
     const preset = {}, viewing = route()[0] === 'hoje' ? S.date : null;
     if (p.startsWith('top:')) Object.assign(preset, { top: true, date: p.slice(4) }); else if (/^\d{4}-/.test(p)) preset.date = p; else if (p === 'reduce') preset.kind = 'reduce'; else if (p === 'pele' || p === 'cabelo') preset.area = p; else if (p === 'manha' || p === 'noite') preset.period = p;
-    else if (p.startsWith('book:')) preset.bookId = p.slice(5); else if (p.startsWith('cycle:')) preset.cycleId = p.slice(6);
-    else if (viewing && ['water', 'sleep', 'mood', 'exercises', 'readings', 'tasks', 'knowledge', 'skinNotes', 'wins'].includes(type)) preset.date = viewing;
+    else if (p.startsWith('cycle:')) preset.cycleId = p.slice(6);
+    else if (viewing && ['water', 'sleep', 'mood', 'tasks', 'knowledge', 'skinNotes', 'wins'].includes(type)) preset.date = viewing;
     else if (type === 'tasks' && route()[0] === 'agenda') preset.date = S.agenda;
-    if (type === 'readings' && !preset.bookId) { const l = D.books.filter(b => b.status === 'lendo'); if (l.length === 1) preset.bookId = l[0].id; }
     const mood = type === 'mood' && D.mood.find(m => m.date === (preset.date || today()));
     if (type === 'mood') preset.level = undefined;
     edit(type, mood ? mood.id : null, preset);
@@ -213,7 +211,15 @@ export const A = {
   edit: (t, id) => (t === 'habitLogs' ? habitSheet(get(t, id).habitId, get(t, id).date) : t === 'goalLogs' ? del(t, id) : edit(t, id)), del: (t, id) => del(t, id), habit: habitSheet,
   tick: async (id, date) => {
     const h = get('habits', id), s = C.habitDay(D, h, date);
-    if (h.auto) { go({ water: 'agua', sleep: 'sono', exercise: 'exercicios', reading: 'leitura', careM: 'cuidado', careN: 'cuidado' }[h.auto]); return toast('Este hábito é marcado pelos registros desta área.'); }
+    if (h.counter && date <= today()) {
+      const log = D.idx.habitLog.get(id + '|' + date);
+      if (s.state === 'done') return remove('habitLogs', log.id);
+      const n = (s.state === 'partial' ? s.value : 0) + 1;
+      await setLog(h, date, 'done', n);
+      toast(`${h.name}: ${n} de ${s.target}`, 'Desfazer', () => (n > 1 ? setLog(h, date, 'done', n - 1) : remove('habitLogs', D.idx.habitLog.get(id + '|' + date).id)).catch(fail));
+      return cheer();
+    }
+    if (h.auto) { go({ water: 'agua', sleep: 'sono', careM: 'cuidado', careN: 'cuidado' }[h.auto]); return toast('Este hábito é marcado pelos registros desta área.'); }
     if (s.state === 'done') await remove('habitLogs', D.idx.habitLog.get(id + '|' + date).id);
     else if (h.freq === 'weekly' && h.unit || (h.kind === 'reduce' && h.limit !== null && h.limit !== undefined)) habitSheet(id, date);
     else { await setLog(h, date, 'done', h.kind === 'reduce' ? 0 : h.freq === 'weekly' ? 1 : h.target || 1); cheer(); }
@@ -244,7 +250,7 @@ export const A = {
   perm: async () => { const p = await Notification.requestPermission(); toast(p === 'granted' ? 'Notificações permitidas' : 'Notificações não permitidas'); render(); },
   ics: () => form({ title: 'Enviar para o Calendário', saveLabel: 'Preparar arquivo', values: { discreet: true }, fields: [{ k: 'discreet', type: 'toggle', label: 'Discreto', text: 'Não mostrar o nome das medicações', hint: 'O Calendário costuma sincronizar com iCloud ou Google e pode aparecer na tela bloqueada.' }], onSave: v => { const ics = buildIcs(reminders(), v.discreet); setTimeout(() => deliver('meu-ritmo-lembretes.ics', ics, 'text/calendar', 'Escolha o Calendário ou salve em Arquivos e abra por lá para adicionar os eventos.'), 50); } }),
   backup: async () => { const o = await exportAll(); deliver(`meu-ritmo-backup-${today()}.json`, JSON.stringify(o), 'application/json', 'Sugestão: Salvar em Arquivos.', () => saveSettings({ lastBackup: Date.now() })); },
-  csv: () => { const ts = TYPES.filter(t => D[t].length); if (!ts.length) return toast('Ainda não há registros para exportar.'); form({ title: 'Exportar planilha', saveLabel: 'Preparar arquivo', fields: [{ k: 't', label: 'O que exportar', type: 'select', required: true, options: ts.map(t => [t, SCH[t].many]) }], onSave: v => { const c = toCsv(v.t); setTimeout(() => deliver(`meu-ritmo-${v.t}-${today()}.csv`, c, 'text/csv'), 50); } }); },
+  csv: () => { const ts = TYPES.filter(t => D[t].length && !['books', 'readings', 'quotes', 'exercises', 'measures'].includes(t)); if (!ts.length) return toast('Ainda não há registros para exportar.'); form({ title: 'Exportar planilha', saveLabel: 'Preparar arquivo', fields: [{ k: 't', label: 'O que exportar', type: 'select', required: true, options: ts.map(t => [t, SCH[t].many]) }], onSave: v => { const c = toCsv(v.t); setTimeout(() => deliver(`meu-ritmo-${v.t}-${today()}.csv`, c, 'text/csv'), 50); } }); },
   wipe: async () => { if (await ask('Apagar tudo?', 'Todos os registros, fotos e ajustes deste aparelho serão apagados. Sem um backup, não há como recuperar.', 'Continuar', true) && await ask('Tem certeza?', 'Esta é a última confirmação.', 'Apagar tudo', true)) { await wipe(); toast('Dados apagados'); start(); } },
   onboard: () => onboard(),
 };
@@ -261,8 +267,8 @@ async function pickRestore(input) {
 
 /* ================= BOAS-VINDAS ================= */
 const SUGGEST = [
-  ['water', 'Beber água', { category: 'Saúde', auto: 'water', freq: 'daily' }], ['sleep', 'Registrar meu sono', { category: 'Saúde', auto: 'sleep', freq: 'daily' }], ['ex', 'Me exercitar 3x por semana', { name: 'Me exercitar', category: 'Fitness', auto: 'exercise', freq: 'weekly', target: 3 }],
-  ['read', 'Ler', { category: 'Intelectual', auto: 'reading', freq: 'daily' }], ['cm', 'Autocuidado da manhã', { category: 'Autocuidado', auto: 'careM', freq: 'daily' }], ['cn', 'Autocuidado da noite', { category: 'Autocuidado', auto: 'careN', freq: 'daily' }],
+  ['water', 'Beber água', { category: 'Saúde', auto: 'water', freq: 'daily' }], ['sleep', 'Registrar meu sono', { category: 'Saúde', auto: 'sleep', freq: 'daily' }],
+  ['cm', 'Autocuidado da manhã', { category: 'Autocuidado', auto: 'careM', freq: 'daily' }], ['cn', 'Autocuidado da noite', { category: 'Autocuidado', auto: 'careN', freq: 'daily' }],
   ['plan', 'Planejar o dia seguinte', { category: 'Produtividade', freq: 'daily' }], ['screen', 'Menos tela antes de dormir', { category: 'Pessoal', kind: 'reduce', freq: 'daily' }],
 ];
 const STEPS = [['manha', ['Limpeza facial', 'Hidratação', 'Protetor solar', 'Vacuum', 'Alongamento']], ['noite', ['Remoção de maquiagem', 'Limpeza facial', 'Tratamento dermatológico', 'Hidratação', 'Vacuum', 'Alongamento']]];
@@ -300,7 +306,11 @@ export function render() {
   if (r === 'relatorio90' || r === 'jornada') loadPhotos();
 }
 function theme() { const t = D.settings.theme || 'auto', dark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches); document.documentElement.dataset.theme = dark ? 'dark' : 'light'; $('meta[name=theme-color]').content = dark ? '#0d1413' : '#eff3f2'; }
-function start() { if (!D.settings.name) onboard(); else { $('#nav').hidden = false; render(); } }
+async function migrate() {
+  const old = D.habits.filter(h => h.auto === 'exercise' || h.auto === 'reading');
+  if (old.length) await saveMany('habits', old.map(h => ({ ...h, auto: null })));
+}
+function start() { migrate().catch(fail); if (!D.settings.name) onboard(); else { $('#nav').hidden = false; render(); } }
 
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-a]'); if (!b || b.disabled) return;

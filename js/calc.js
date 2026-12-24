@@ -167,6 +167,16 @@ export const bookPage = (D, book) => Math.min(book.pages || Infinity, (+book.sta
 
 /* ---------- Hábitos ---------- */
 export const habitActive = (h, date) => date >= h.start && !(h.end && date > h.end);
+// Repetição em meses: conta a partir da última vez feita (31/01 + 1 mês = 28/02).
+export const plusMonths = (s, n) => {
+  const d = +s.slice(8), first = addMonths(s, n), last = +monthEnd(first).slice(8);
+  return first.slice(0, 8) + pad(Math.min(d, last));
+};
+export function monthsDue(D, h, date) {
+  let last = h.last && h.last <= date ? h.last : '';
+  for (const l of idx(D).logsOfHabit.get(h.id) || EMPTY) if (l.status === 'done' && l.date <= date && l.date > last) last = l.date;
+  return last ? plusMonths(last, +h.every || 1) : h.start;
+}
 export const habitScheduled = (h, date) => habitActive(h, date) && (h.freq === 'daily' || (h.freq === 'days' && (h.days || []).includes(dow(date))));
 
 export function habitDay(D, h, date) {
@@ -192,8 +202,6 @@ export function habitDay(D, h, date) {
 function autoValue(D, h, date) {
   if (h.auto === 'water') { const t = waterTotal(D, date); return t ? { value: t, target: waterGoal(D, date) || t } : null; }
   if (h.auto === 'sleep') return on(D, 'sleep', date).length ? { value: 1, target: 1 } : null;
-  if (h.auto === 'exercise') return on(D, 'exercises', date).length ? { value: 1, target: 1 } : null;
-  if (h.auto === 'reading') { const r = readingSum(D, date), g = goalAt(D.settings?.readDay, date); return r.n ? { value: g ? r.pages : 1, target: g || 1 } : null; }
   if (h.auto === 'careM' || h.auto === 'careN') { const c = careRoutine(D, h.auto === 'careM' ? 'manha' : 'noite', date); return c.done ? { value: c.done, target: c.total } : null; }
   return null;
 }
@@ -211,7 +219,7 @@ export function dayStats(D, date, habits = D.habits || []) {
   for (const h of habits) {
     const s = habitDay(D, h, date), sch = habitScheduled(h, date);
     if (!sch && s.state === 'none') continue;
-    if (h.freq === 'weekly' && s.state !== 'done') continue; // semana flexível não vira pendência diária
+    if ((h.freq === 'weekly' || h.freq === 'months') && s.state !== 'done') continue; // semana flexível não vira pendência diária
     r.scheduled++; r[s.state]++; r.score += s.score;
   }
   r.recorded = r.scheduled - r.none;
@@ -288,6 +296,10 @@ export function habitStreak(D, h, today) {
       if (habitWeek(D, h, w).met) best = Math.max(best, ++run); else if (addDays(w, 6) < today) run = 0;
     }
     return { current: run, best, unit: 'sem.' };
+  }
+  if (h.freq === 'months') {
+    const n = (idx(D).logsOfHabit.get(h.id) || EMPTY).filter(l => l.status === 'done').length;
+    return { current: n, best: n, unit: n === 1 ? 'vez' : 'vezes' };
   }
   for (const d of range(h.start, end)) {
     const s = habitDay(D, h, d).state;
@@ -388,7 +400,7 @@ export function incorporated(D, from, to, today) {
 
 /* ---------- Conquistas (simbólicas e com teto, para não estimular excesso) ---------- */
 export function achievements(D, today) {
-  const dated = ['water', 'sleep', 'mood', 'exercises', 'readings', 'knowledge', 'careLogs', 'medLogs', 'habitLogs'];
+  const dated = ['water', 'sleep', 'mood', 'knowledge', 'careLogs', 'medLogs', 'habitLogs'];
   const area = { water: 'a', sleep: 'b', mood: 'b', exercises: 'c', readings: 'd', knowledge: 'd', careLogs: 'e', medLogs: 'f' };
   const days = new Set(), weekAreas = new Map();
   for (const t of dated) for (const r of D[t] || []) {
@@ -398,7 +410,6 @@ export function achievements(D, today) {
   }
   const best = streak(D, today).best, n = days.size;
   const goals = (D.goals || []).filter(g => goalProgress(D, g, today).status === 'alcancada').length;
-  const books = (D.books || []).filter(b => b.status === 'concluido').length;
   const nights = (D.sleep || []).filter(s => s.kind !== 'cochilo').length;
   const balanced = [...weekAreas.values()].some(s => s.size >= 4) ? 1 : 0;
   const mk = (icon, title, text, value, target) => ({ icon, title, text, value: Math.min(value, target), target, won: value >= target });
@@ -411,7 +422,6 @@ export function achievements(D, today) {
     mk('pulse', 'Ritmo próprio', 'Sequência de 21 dias', best, 21),
     mk('scale', 'Semana equilibrada', 'Registros em 4 áreas na mesma semana', balanced, 1),
     mk('moon', 'Descanso conta', '7 noites de sono registradas', nights, 7),
-    mk('book', 'Última página', 'Primeiro livro concluído', books, 1),
     mk('bulb', 'Curiosidade viva', '10 conhecimentos guardados', (D.knowledge || []).length, 10),
     mk('flag', 'Combinado cumprido', 'Primeira meta alcançada', goals, 1),
     mk('medal', 'Volta completa', 'Um ciclo de 90 dias com avaliação final', (D.assessments || []).some(a => +a.stage === 90) ? 1 : 0, 1),
