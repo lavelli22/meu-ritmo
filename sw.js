@@ -1,5 +1,5 @@
 // Modo offline: guarda os arquivos do app (nunca os registros). Ao publicar mudanças, aumente VERSION.
-const VERSION = 'meu-ritmo-1';
+const VERSION = 'meu-ritmo-2';
 const FILES = ['./', 'index.html', 'app.css', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
   'js/app.js', 'js/areas.js', 'js/evolution.js', 'js/schemas.js', 'js/calc.js', 'js/db.js', 'js/ui.js', 'js/reminders.js', 'js/phrases.js'];
 self.addEventListener('install', e => e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))))));
