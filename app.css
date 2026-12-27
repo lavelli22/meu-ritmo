@@ -135,3 +135,16 @@ input::-webkit-date-and-time-value{text-align:left}textarea{resize:vertical}
 @media(max-width:359px){#main{padding-left:12px;padding-right:12px}.filters{margin:0 -12px;padding:2px 12px}.card{padding:14px}.ring{width:104px;height:104px}.top h1{font-size:24px}.hero{column-gap:14px}.quickwater small{display:none}table{font-size:12px}.top .ib{width:40px;height:40px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 select{padding-right:36px!important;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%237a8a87' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E")!important;background-repeat:no-repeat!important;background-position:right 12px center!important}
+
+/* Ciclo menstrual */
+.percal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}
+.percal span{font-size:12px;color:var(--mut)}
+.percal button{aspect-ratio:1;border-radius:10px;border:1px solid transparent;position:relative;min-width:0}
+.percal button:disabled{opacity:.7}
+.percal small{position:absolute;bottom:0;left:0;right:0}
+.percal .per,.perleg .per{background:var(--missbg);color:var(--miss);font-weight:600}
+.percal .pred,.perleg .pred{border:1px dashed var(--miss)}
+.percal .fert,.perleg .fert{background:var(--soft);color:var(--acc)}
+.percal .now{outline:2px solid var(--acc)}
+.perleg{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;font-size:12px}
+.perleg span{padding:2px 8px;border-radius:8px}
