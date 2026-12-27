@@ -3,7 +3,7 @@ import { buildIndex } from './calc.js';
 
 export const TYPES = ['habits', 'habitLogs', 'water', 'sleep', 'mood', 'careSteps', 'careLogs', 'products', 'skinNotes', 'hairPlan', 'hairEvents',
   'meds', 'medLogs', 'books', 'readings', 'quotes', 'knowledge', 'tasks', 'notes', 'exercises', 'measures', 'goals', 'goalLogs',
-  'cycles', 'assessments', 'cycleGoals', 'wins', 'diary'];
+  'cycles', 'assessments', 'cycleGoals', 'wins', 'diary', 'periods', 'periodDays'];
 
 // Registros que deixam de fazer sentido quando o item principal é excluído.
 export const CHILDREN = {

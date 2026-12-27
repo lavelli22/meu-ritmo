@@ -1,0 +1,242 @@
+// Descrição de cada tipo de registro: campos do formulário, título e detalhe nas listas, busca e CSV.
+import { D, get, save, remove, related } from './db.js';
+import { addDays, sleepMinutes, hm, medStock, goalAt, cycleInfo } from './calc.js';
+import { form, ask, toast, fail, today, fRel, fDate, fShort, num, dur, plural, DOW3 } from './ui.js';
+
+export const CATS = ['Saúde', 'Autocuidado', 'Intelectual', 'Produtividade', 'Pessoal'];
+export const TASKCATS = ['Estudos', 'Trabalho', 'Casa', 'Saúde', 'Finanças', 'Pessoal'];
+const merged = (base, type) => () => [...new Set([...base, ...D[type].map(r => r.category).filter(Boolean)])];
+export const QUALITY = [['1', 'Péssima'], ['2', 'Ruim'], ['3', 'Regular'], ['4', 'Boa'], ['5', 'Excelente']];
+export const MOOD = [['1', 'Muito baixa'], ['2', 'Baixa'], ['3', 'Média'], ['4', 'Boa'], ['5', 'Muito boa']];
+export const AREAS = [['saude', 'Saúde'], ['autocuidado', 'Autocuidado'], ['intelectual', 'Intelectual'], ['produtividade', 'Produtividade'], ['disciplina', 'Disciplina'], ['pessoal', 'Desenvolvimento pessoal']];
+export const AREA_HINT = { saude: 'hidratação, sono, disposição', autocuidado: 'pele e cabelo', intelectual: 'estudos, aprendizados', produtividade: 'tarefas, organização', disciplina: 'consistência dos hábitos', pessoal: 'conquistas, dificuldades, mudanças' };
+export const AUTO = [['water', 'Meta de água atingida'], ['sleep', 'Sono registrado'], ['careM', 'Rotina da manhã concluída'], ['careN', 'Rotina da noite concluída']];
+export const METRICS = [['habit', 'Dias em que concluí um hábito'], ['water', 'Dias com a meta de água atingida'], ['sleep', 'Dias com sono registrado'], ['care', 'Dias com rotina de autocuidado'], ['manual', 'Marcar eu mesmo a cada dia']];
+export const DIARY = [['q1', 'O que mudou na minha rotina?'], ['q2', 'Qual hábito consegui incorporar?'], ['q3', 'Do que mais me orgulho?'], ['q4', 'O que ainda preciso melhorar?'], ['q5', 'Como estou me sentindo em relação à minha evolução?'], ['q6', 'Quais são minhas próximas metas?']];
+export const BOOKST = [['quero', 'Quero ler'], ['lendo', 'Lendo'], ['concluido', 'Concluído'], ['abandonado', 'Abandonado']];
+export const HAIR = ['Hidratação', 'Nutrição', 'Reconstrução'];
+export const CGST = [['andamento', 'Em andamento'], ['alcancada', 'Alcançada'], ['parcial', 'Alcançada em parte'], ['ajustar', 'Precisa de ajuste']];
+export const lab = (opts, k) => (opts.find(o => o[0] === String(k)) || [, ''])[1];
+export const daysText = d => (!d?.length || d.length === 7 ? 'todos os dias' : [1, 2, 3, 4, 5, 6, 0].filter(x => d.includes(x)).map(x => DOW3[x]).join(', '));
+
+const notFuture = v => (v && v > today() ? 'Use hoje ou uma data passada.' : '');
+const date = (x = {}) => ({ k: 'date', label: 'Data', type: 'date', required: true, def: today, check: notFuture, ...x });
+const notes = (x = {}) => ({ k: 'notes', label: 'Observações', type: 'textarea', ...x });
+const products = area => () => D.products.filter(p => !area || p.area === area).map(p => [p.id, p.name]);
+const name = (type, id) => get(type, id)?.name || get(type, id)?.title || '';
+
+export const SCH = {
+  habits: {
+    one: 'Hábito', many: 'Hábitos', icon: 'list', route: 'habitos', gender: 'o',
+    fields: [
+      { k: 'name', label: 'Nome', required: true, ph: 'Ex.: passar fio dental' },
+      { k: 'kind', label: 'Tipo', type: 'chips', required: true, def: 'build', options: [['build', 'Criar'], ['reduce', 'Reduzir ou abandonar']] },
+      { k: 'category', label: 'Categoria', type: 'combo', required: true, options: merged(CATS, 'habits'), ph: 'Escolha ou escreva' },
+      { k: 'auto', label: 'Concluir sozinho com', type: 'select', none: 'Não, eu marco', options: AUTO, show: v => v.kind === 'build' && v.freq !== 'months', hint: 'O hábito é marcado a partir do que você registrar naquela área.' },
+      { k: 'freq', label: 'Frequência', type: 'chips', required: true, def: 'daily', options: [['daily', 'Todos os dias'], ['days', 'Dias escolhidos'], ['weekly', 'Vezes por semana'], ['months', 'A cada X meses']], check: (x, v) => (v.kind === 'reduce' && (x === 'weekly' || x === 'months') ? 'Para reduzir um hábito, use todos os dias ou dias escolhidos.' : '') },
+      { k: 'every', label: 'Repetir a cada quantos meses', type: 'number', int: true, required: true, min: 1, max: 60, def: 2, show: v => v.freq === 'months' },
+      { k: 'last', label: 'Última vez que fez', type: 'date', show: v => v.freq === 'months', check: notFuture, hint: 'A próxima data é contada a partir daqui. Em branco: fica pendente desde a data de início.' },
+      { k: 'perDay', label: 'Vezes por dia', type: 'number', int: true, min: 1, max: 50, show: v => (v.freq === 'daily' || v.freq === 'days') && v.kind === 'build' && !v.auto, hint: 'Ex.: 5 para o fio dental após as refeições. Cada toque conta uma vez.' },
+      { k: 'days', label: 'Dias da semana', type: 'days', required: true, def: [], show: v => v.freq === 'days' },
+      { k: 'weekTarget', label: 'Meta semanal', type: 'number', required: true, min: 1, max: 100000, def: 3, show: v => v.freq === 'weekly', hint: 'Em quais dias, você decide durante a semana.' },
+      { k: 'target', label: 'Meta diária', type: 'number', min: 0.1, max: 100000, show: v => (v.freq === 'daily' || v.freq === 'days') && v.kind === 'build' && !v.auto && !(v.perDay > 1), hint: 'Em branco: basta marcar como feito.' },
+      { k: 'limit', label: 'Limite por dia', type: 'number', min: 0, max: 100000, show: v => v.kind === 'reduce', hint: 'Em branco: o objetivo é evitar. Com número: até esse valor conta como dentro do limite.' },
+      { k: 'unit', label: 'Unidade', ph: 'Ex.: minutos, páginas, vezes', show: v => !v.auto && v.freq !== 'months' && !(v.perDay > 1) },
+      { k: 'time', label: 'Horário desejado', type: 'time' },
+      { k: 'remind', type: 'toggle', label: 'Lembrete', text: 'Incluir nos lembretes', show: v => !!v.time },
+      { k: 'start', label: 'Data de início', type: 'date', required: true, def: today }, notes(),
+    ],
+    to: r => ({ ...r, weekTarget: r.freq === 'weekly' ? r.target : undefined, target: r.freq === 'weekly' ? null : r.target, perDay: r.counter ? r.target : undefined }),
+    from: v => {
+      const { weekTarget, perDay, ...r } = v, counter = perDay > 1;
+      return { ...r, counter, unit: counter ? 'vezes' : v.unit, target: v.freq === 'weekly' ? weekTarget : counter ? perDay : v.target };
+    },
+    title: r => r.name, sub: r => `${r.category} · ${habitFreq(r)}`,
+  },
+  water: {
+    one: 'Registro de água', many: 'Hidratação', icon: 'drop', route: 'agua',
+    fields: [{ k: 'ml', label: 'Quantidade', type: 'number', int: true, required: true, min: 1, max: 5000, unit: 'ml' }, date(), { k: 'time', label: 'Horário', type: 'time', required: true, def: () => hm(new Date()) }],
+    title: r => `${num(r.ml)} ml`, sub: r => `${fRel(r.date)} · ${r.time}`,
+  },
+  sleep: {
+    one: 'Registro de sono', many: 'Sono', icon: 'moon', route: 'sono',
+    fields: [
+      date({ label: 'Dia em que você acordou' }),
+      { k: 'kind', label: 'Tipo', type: 'chips', required: true, def: 'noite', options: [['noite', 'Sono principal'], ['cochilo', 'Cochilo']] },
+      { k: 'bed', label: 'Dormiu às', type: 'time', required: true }, { k: 'wake', label: 'Acordou às', type: 'time', required: true, check: (x, v) => (x && x === v.bed ? 'Os dois horários são iguais.' : ''), hint: 'A duração é calculada sozinha, mesmo passando da meia-noite.' },
+      { k: 'quality', label: 'Qualidade', type: 'chips', options: QUALITY }, notes(),
+    ],
+    title: r => dur(sleepMinutes(r.bed, r.wake)) + (r.kind === 'cochilo' ? ' (cochilo)' : ''), sub: r => `${fRel(r.date)} · ${r.bed} às ${r.wake}${r.quality ? ' · ' + lab(QUALITY, r.quality) : ''}`,
+    check: (v, id) => (v.kind === 'noite' && D.sleep.some(s => s.id !== id && s.date === v.date && s.kind !== 'cochilo') ? 'Já existe um sono principal neste dia. Edite aquele registro ou marque este como cochilo.' : ''),
+  },
+  mood: {
+    one: 'Disposição', many: 'Disposição', icon: 'mood', route: 'sono',
+    fields: [date(), { k: 'level', label: 'Disposição durante o dia', type: 'chips', required: true, options: MOOD }, notes()],
+    title: r => 'Disposição ' + lab(MOOD, r.level).toLowerCase(), sub: r => fRel(r.date) + (r.notes ? ' · ' + r.notes : ''),
+    check: (v, id) => (D.mood.some(s => s.id !== id && s.date === v.date) ? 'Este dia já tem disposição registrada. Edite aquele registro.' : ''),
+  },
+  careSteps: {
+    one: 'Etapa da rotina', many: 'Etapas da rotina', icon: 'face', route: 'cuidado',
+    fields: [
+      { k: 'name', label: 'Etapa', required: true, ph: 'Ex.: sérum' }, { k: 'period', label: 'Rotina', type: 'chips', required: true, def: 'manha', options: [['manha', 'Manhã'], ['noite', 'Noite']] },
+      { k: 'productId', label: 'Produto usado', type: 'select', none: 'Nenhum', options: products() },
+      { k: 'days', label: 'Dias', type: 'days', def: [], hint: 'Nenhum marcado: todos os dias.' },
+      { k: 'optional', type: 'toggle', label: 'Quando aplicável', text: 'Só quando aplicável (não conta como pendente)' },
+      { k: 'order', label: 'Posição na lista', type: 'number', int: true, min: 0, max: 99 }, { k: 'start', label: 'Vale a partir de', type: 'date', def: today }, { k: 'end', label: 'Vale até', type: 'date' },
+    ],
+    title: r => r.name, sub: r => `${r.period === 'manha' ? 'Manhã' : 'Noite'} · ${daysText(r.days)}${r.productId ? ' · ' + name('products', r.productId) : ''}`,
+  },
+  careLogs: {
+    one: 'Cuidado', many: 'Histórico de cuidados', icon: 'face', route: 'cuidado',
+    fields: [date(), { k: 'stepId', label: 'Etapa', type: 'select', required: true, options: () => D.careSteps.map(s => [s.id, `${s.name} (${s.period === 'manha' ? 'manhã' : 'noite'})`]) }, { k: 'status', label: 'Situação', type: 'chips', required: true, def: 'done', options: [['done', 'Feito'], ['missed', 'Não feito']] }, notes()],
+    title: r => name('careSteps', r.stepId), sub: r => `${fRel(r.date)} · ${r.status === 'done' ? 'feito' : 'não feito'}`,
+    check: (v, id) => (D.careLogs.some(s => s.id !== id && s.date === v.date && s.stepId === v.stepId) ? 'Esta etapa já tem registro neste dia.' : ''),
+  },
+  products: {
+    one: 'Produto', many: 'Produtos', icon: 'face', route: 'cuidado',
+    fields: [
+      { k: 'name', label: 'Nome', required: true }, { k: 'brand', label: 'Marca' },
+      { k: 'area', label: 'Uso', type: 'chips', required: true, def: 'pele', options: [['pele', 'Pele'], ['cabelo', 'Cabelo'], ['corpo', 'Corpo']] },
+      { k: 'frequency', label: 'Frequência de uso', type: 'combo', options: ['Todos os dias', 'Manhã e noite', 'Dias alternados', '1x por semana'] },
+      { k: 'level', label: 'Quanto resta', type: 'number', int: true, min: 0, max: 100, unit: '%', def: 100 }, { k: 'lowAt', label: 'Avisar quando chegar a', type: 'number', int: true, min: 0, max: 100, unit: '%', def: 20 },
+      { k: 'opened', label: 'Aberto em', type: 'date' }, { k: 'expires', label: 'Validade', type: 'date' }, notes(),
+    ],
+    title: r => r.name, sub: r => [r.brand, r.frequency, r.level !== null ? `resta ${r.level}%` : ''].filter(Boolean).join(' · '),
+  },
+  skinNotes: { one: 'Observação da pele', many: 'Observações da pele', icon: 'note', route: 'cuidado', fields: [date(), { k: 'text', label: 'Como está a pele?', type: 'textarea', required: true, rows: 4 }], title: r => r.text, sub: r => fRel(r.date) },
+  hairPlan: {
+    one: 'Cuidado capilar', many: 'Cronograma capilar', icon: 'cal', route: 'cuidado', seg: 'cabelo',
+    fields: [date({ check: null }), { k: 'kind', label: 'Etapa', type: 'chips', required: true, options: HAIR }, { k: 'productId', label: 'Produto', type: 'select', none: 'Nenhum', options: products('cabelo') }, { k: 'done', type: 'toggle', label: 'Feito', text: 'Já foi feito', check: (x, v) => (x && v.date > today() ? 'Uma data futura não pode estar feita.' : '') }, notes()],
+    title: r => r.kind, sub: r => `${fRel(r.date)} · ${r.done ? 'feito' : r.date < today() ? 'sem registro' : 'planejado'}`,
+  },
+  hairEvents: {
+    one: 'Procedimento capilar', many: 'Cortes, coloração e química', icon: 'face', route: 'cuidado', seg: 'cabelo',
+    fields: [{ k: 'kind', label: 'Tipo', type: 'chips', required: true, options: ['Corte', 'Coloração', 'Química', 'Outro'] }, date(), { k: 'title', label: 'O que foi feito', required: true, ph: 'Ex.: corte em camadas, tom usado' }, { k: 'who', label: 'Profissional ou salão' }, notes()],
+    title: r => `${r.kind}: ${r.title}`, sub: r => fDate(r.date) + (r.who ? ' · ' + r.who : ''),
+  },
+  meds: {
+    one: 'Item', many: 'Suplementos e medicações', icon: 'pill', route: 'medicacoes',
+    fields: [
+      { k: 'name', label: 'Nome', required: true }, { k: 'kind', label: 'Tipo', type: 'chips', required: true, def: 'Suplemento', options: ['Suplemento', 'Medicamento'] },
+      { k: 'dose', label: 'Dose, como foi orientada', required: true, ph: 'Copie da receita ou orientação' },
+      { k: 'freq', label: 'Frequência', type: 'chips', required: true, def: 'diario', options: [['diario', 'Todos os dias'], ['dias', 'Dias escolhidos'], ['intervalo', 'A cada X dias'], ['demanda', 'Quando necessário']] },
+      { k: 'days', label: 'Dias da semana', type: 'days', required: true, def: [], show: v => v.freq === 'dias' }, { k: 'interval', label: 'A cada quantos dias', type: 'number', int: true, required: true, min: 1, max: 365, show: v => v.freq === 'intervalo' },
+      { k: 'times', label: 'Horários', type: 'times', show: v => v.freq !== 'demanda' }, { k: 'remind', type: 'toggle', label: 'Lembrete', text: 'Incluir nos lembretes', show: v => v.freq !== 'demanda' && v.times?.length > 0 },
+      { k: 'units', label: 'Unidades por uso', type: 'number', required: true, min: 0.01, max: 1000, def: 1, hint: 'Quantas cápsulas, comprimidos ou ml saem do estoque a cada uso.' },
+      { k: 'stock', label: 'Estoque atual', type: 'number', min: 0, max: 100000, hint: 'Em branco: sem controle de estoque.' }, { k: 'lowDays', label: 'Avisar quando restar para', type: 'number', int: true, min: 0, max: 90, unit: 'dias', def: 7 },
+      { k: 'start', label: 'Início', type: 'date', required: true, def: today }, { k: 'end', label: 'Fim', type: 'date', check: (x, v) => (x && x < v.start ? 'O fim vem antes do início.' : '') }, { k: 'by', label: 'Profissional responsável' }, notes(),
+    ],
+    to: r => ({ ...r, stock: r.id ? medStock(D, r) : r.stock }),
+    // Só recomeça a contagem se o estoque foi mesmo alterado no formulário.
+    from: (v, old) => (old && v.stock === medStock(D, old) ? { ...v, stock: old.stock, stockAt: old.stockAt } : { ...v, stockAt: Date.now() }),
+    title: r => r.name, sub: r => `${r.dose} · ${r.freq === 'demanda' ? 'quando necessário' : (r.freq === 'intervalo' ? `a cada ${plural(r.interval, 'dia', 'dias')}` : daysText(r.freq === 'dias' ? r.days : [])) + (r.times?.length ? ' · ' + r.times.join(', ') : '')}`,
+  },
+  medLogs: {
+    one: 'Registro de uso', many: 'Histórico de uso', icon: 'pill', route: 'medicacoes',
+    fields: [{ k: 'medId', label: 'Item', type: 'select', required: true, options: () => D.meds.map(m => [m.id, m.name]) }, date(), { k: 'takenAt', label: 'Horário real', type: 'time', def: () => hm(new Date()) }, { k: 'status', label: 'Situação', type: 'chips', required: true, def: 'taken', options: [['taken', 'Tomado'], ['skipped', 'Não tomado']] }, { k: 'units', label: 'Unidades usadas', type: 'number', min: 0, max: 1000, def: 1, show: v => v.status === 'taken' }, notes()],
+    title: r => name('meds', r.medId), sub: r => `${fRel(r.date)} · ${r.status === 'taken' ? 'tomado' + (r.takenAt ? ' às ' + r.takenAt : '') : 'não tomado'}${r.slot ? ` · previsto ${r.slot}` : ''}`,
+  },
+  books: {
+    one: 'Livro', many: 'Livros', icon: 'book', route: 'leitura',
+    fields: [
+      { k: 'title', label: 'Título', required: true }, { k: 'author', label: 'Autoria' }, { k: 'pages', label: 'Total de páginas', type: 'number', int: true, min: 1, max: 20000 }, { k: 'category', label: 'Categoria', type: 'combo', options: () => [...new Set(D.books.map(b => b.category).filter(Boolean))] },
+      { k: 'status', label: 'Situação', type: 'chips', required: true, def: 'lendo', options: BOOKST }, { k: 'startPage', label: 'Página em que você já estava', type: 'number', int: true, min: 0, max: 20000, hint: 'Só se começou antes de usar o app.' },
+      { k: 'started', label: 'Início', type: 'date', def: today, show: v => v.status !== 'quero' }, { k: 'finished', label: 'Conclusão', type: 'date', required: true, def: today, show: v => v.status === 'concluido', check: notFuture }, { k: 'left', label: 'Abandonado em', type: 'date', def: today, show: v => v.status === 'abandonado' }, notes({ label: 'Impressões' }),
+    ],
+    title: r => r.title, sub: r => [r.author, lab(BOOKST, r.status)].filter(Boolean).join(' · '),
+  },
+  readings: {
+    one: 'Sessão de leitura', many: 'Histórico de leitura', icon: 'book', route: 'leitura',
+    fields: [{ k: 'bookId', label: 'Livro', type: 'select', required: true, options: () => D.books.map(b => [b.id, b.title]) }, date(), { k: 'pages', label: 'Páginas lidas', type: 'number', int: true, min: 0, max: 5000, check: (x, v) => (!x && !v.minutes ? 'Informe páginas ou minutos.' : '') }, { k: 'minutes', label: 'Tempo de leitura', type: 'number', int: true, min: 0, max: 1440, unit: 'min' }, notes()],
+    title: r => [r.pages ? plural(r.pages, 'página', 'páginas') : '', r.minutes ? dur(r.minutes) : ''].filter(Boolean).join(' · '), sub: r => `${fRel(r.date)} · ${name('books', r.bookId)}`,
+  },
+  quotes: { one: 'Frase ou reflexão', many: 'Frases e reflexões', icon: 'note', route: 'leitura', fields: [{ k: 'bookId', label: 'Livro', type: 'select', required: true, options: () => D.books.map(b => [b.id, b.title]) }, { k: 'kind', label: 'Tipo', type: 'chips', required: true, def: 'Frase', options: ['Frase', 'Reflexão'] }, { k: 'text', label: 'Texto', type: 'textarea', required: true, rows: 4 }, { k: 'page', label: 'Página', type: 'number', int: true, min: 0, max: 20000 }, date()], title: r => r.text, sub: r => `${r.kind} · ${name('books', r.bookId)}${r.page ? ', p. ' + r.page : ''}` },
+  knowledge: { one: 'Conhecimento', many: 'Conhecimento do dia', icon: 'bulb', route: 'conhecimento', fields: [{ k: 'kind', label: 'Tipo', type: 'chips', required: true, def: 'Aprendizado', options: ['Conceito', 'Curiosidade', 'Ideia', 'Aprendizado'] }, { k: 'title', label: 'Título', required: true }, { k: 'text', label: 'Detalhes', type: 'textarea', rows: 5 }, { k: 'source', label: 'Fonte' }, date()], title: r => r.title, sub: r => `${r.kind} · ${fRel(r.date)}` },
+  tasks: {
+    one: 'Tarefa', many: 'Tarefas', icon: 'check', route: 'agenda',
+    fields: [
+      { k: 'title', label: 'Tarefa', required: true }, date({ label: 'Dia', check: null }), { k: 'top', type: 'toggle', label: 'Top 3', text: 'Top 3 do dia', check: (x, v) => (x && D.tasks.filter(t => t.top && t.date === v.date && t.id !== editing).length >= 3 ? 'Este dia já tem três tarefas no Top 3.' : '') },
+      { k: 'priority', label: 'Prioridade', type: 'chips', required: true, def: 'normal', options: [['alta', 'Alta'], ['normal', 'Normal'], ['baixa', 'Baixa']] }, { k: 'category', label: 'Categoria', type: 'combo', options: merged(TASKCATS, 'tasks') },
+      { k: 'time', label: 'Horário', type: 'time' }, { k: 'remind', type: 'toggle', label: 'Lembrete', text: 'Incluir nos lembretes', show: v => !!v.time }, { k: 'due', label: 'Prazo final', type: 'date' }, notes(),
+    ],
+    title: r => r.title, sub: r => [fRel(r.date), r.time, r.category, r.priority === 'alta' ? 'prioridade alta' : '', r.due ? 'prazo ' + fShort(r.due) : ''].filter(Boolean).join(' · '),
+  },
+  notes: { one: 'Anotação', many: 'Anotações e ideias', icon: 'note', route: 'agenda', fields: [{ k: 'kind', label: 'Tipo', type: 'chips', required: true, def: 'Anotação', options: ['Anotação', 'Ideia'] }, { k: 'title', label: 'Título', required: true }, { k: 'text', label: 'Texto', type: 'textarea', rows: 6 }, date()], title: r => r.title, sub: r => `${r.kind} · ${fRel(r.date)}` },
+  exercises: { one: 'Exercício', many: 'Exercícios', icon: 'run', route: 'exercicios', fields: [{ k: 'kind', label: 'Atividade', type: 'combo', required: true, options: () => [...new Set([...D.exercises.map(e => e.kind), 'Caminhada', 'Musculação', 'Corrida', 'Alongamento', 'Dança', 'Bicicleta'])].slice(0, 8) }, date(), { k: 'minutes', label: 'Duração', type: 'number', int: true, min: 1, max: 1440, unit: 'min' }, { k: 'effort', label: 'Como foi o esforço', type: 'chips', options: ['Leve', 'Moderado', 'Intenso'] }, notes()], title: r => r.kind, sub: r => [fRel(r.date), r.minutes ? dur(r.minutes) : '', r.effort].filter(Boolean).join(' · ') },
+  measures: { one: 'Evolução física', many: 'Evolução física', icon: 'scale', route: 'exercicios', fields: [date(), { k: 'weight', label: 'Peso', type: 'number', min: 1, max: 500, unit: 'kg' }, { k: 'waist', label: 'Cintura', type: 'number', min: 1, max: 400, unit: 'cm' }, { k: 'hip', label: 'Quadril', type: 'number', min: 1, max: 400, unit: 'cm' }, { k: 'arm', label: 'Braço', type: 'number', min: 1, max: 200, unit: 'cm' }, { k: 'thigh', label: 'Coxa', type: 'number', min: 1, max: 200, unit: 'cm' }, notes({ label: 'Força, fôlego, flexibilidade', hint: 'Ex.: subi a escada sem cansar. Medidas são opcionais e o app não define peso ideal.', check: (x, v) => (!x && ![v.weight, v.waist, v.hip, v.arm, v.thigh].some(Boolean) ? 'Preencha ao menos um campo.' : '') })], title: r => [r.weight && `${num(r.weight, 1)} kg`, r.waist && `cintura ${num(r.waist, 1)}`, r.hip && `quadril ${num(r.hip, 1)}`, r.arm && `braço ${num(r.arm, 1)}`, r.thigh && `coxa ${num(r.thigh, 1)}`].filter(Boolean).join(' · ') || r.notes, sub: r => fDate(r.date) },
+  goals: {
+    one: 'Meta', many: 'Metas e desafios', icon: 'flag', route: 'metas',
+    fields: [
+      { k: 'title', label: 'Meta', required: true, ph: 'Ex.: ler com calma' }, { k: 'length', label: 'Duração', type: 'chips', required: true, def: '21', options: [['7', '7 dias'], ['21', '21 dias'], ['30', '30 dias'], ['90', '90 dias'], ['x', 'Outra']] }, { k: 'custom', label: 'Quantos dias', type: 'number', int: true, required: true, min: 1, max: 366, show: v => v.length === 'x' },
+      { k: 'metric', label: 'O que conta', type: 'select', required: true, options: METRICS, def: 'habit' }, { k: 'habitId', label: 'Hábito', type: 'select', required: true, options: () => D.habits.map(h => [h.id, h.name]), show: v => v.metric === 'habit' },
+      { k: 'target', label: 'Quanto quer alcançar', type: 'number', required: true, min: 1, max: 100000, hint: 'Deixe folga: 17 de 21 dias já é um ritmo consistente.', check: (x, v) => (['habit', 'water', 'sleep', 'care', 'manual'].includes(v.metric) && x > +(v.length === 'x' ? v.custom : v.length) ? 'É mais do que os dias da meta.' : '') },
+      { k: 'start', label: 'Início', type: 'date', required: true, def: today }, { k: 'category', label: 'Categoria', type: 'combo', options: CATS }, { k: 'reward', label: 'Recompensa simbólica', ph: 'Ex.: um banho demorado' }, notes(),
+    ],
+    to: r => ({ ...r, length: r.days ? ([7, 21, 30, 90].includes(r.days) ? String(r.days) : 'x') : undefined, custom: r.days }),
+    from: v => { const { length, custom, ...r } = v; return { ...r, days: length === 'x' ? custom : +length }; },
+    title: r => r.title, sub: r => `${plural(r.days, 'dia', 'dias')} · início ${fShort(r.start)}`,
+  },
+  wins: { one: 'Marco', many: 'Conquistas e mudanças', icon: 'star', route: 'jornada', fields: [{ k: 'kind', label: 'Tipo', type: 'chips', required: true, def: 'Conquista', options: ['Conquista', 'Mudança percebida', 'Dificuldade'] }, { k: 'text', label: 'O que aconteceu?', type: 'textarea', required: true }, { k: 'area', label: 'Área', type: 'select', options: AREAS }, date()], title: r => r.text, sub: r => `${r.kind} · ${fRel(r.date)}` },
+  diary: { one: 'Diário de evolução', many: 'Diário de evolução', icon: 'note', route: 'jornada', fields: [date(), ...DIARY.map(([k, label], i) => ({ k, label, type: 'textarea', ...(i ? {} : { check: (x, v) => (DIARY.some(q => v[q[0]]) ? '' : 'Responda ao menos uma pergunta.') }) }))], title: r => DIARY.map(q => r[q[0]]).find(Boolean) || 'Diário', sub: r => fRel(r.date) },
+  cycles: { one: 'Ciclo de 90 dias', many: 'Ciclos de 90 dias', icon: 'journey', route: 'jornada', fields: [{ k: 'title', label: 'Nome do ciclo', required: true, def: 'Minha evolução' }, date({ k: 'start', label: 'Dia 1', hint: 'Avaliações no início e nos dias 30, 60 e 90.' }), notes({ label: 'Por que estou começando?' })], title: r => r.title, sub: r => `${fDate(r.start)} a ${fDate(cycleInfo(r, today()).end)}` },
+  cycleGoals: { one: 'Meta do ciclo', many: 'Metas do ciclo', icon: 'flag', route: 'jornada', fields: [{ k: 'title', label: 'O que planejei', required: true }, { k: 'area', label: 'Área', type: 'select', options: AREAS }, { k: 'status', label: 'Situação', type: 'chips', required: true, def: 'andamento', options: CGST }, { k: 'result', label: 'Resultado alcançado', type: 'textarea' }], title: r => r.title, sub: r => [lab(AREAS, r.area), lab(CGST, r.status)].filter(Boolean).join(' · ') },
+  assessments: {
+    one: 'Avaliação', many: 'Avaliações', icon: 'journey', route: 'jornada',
+    fields: [
+      date(), { type: 'head', label: 'Como você avalia cada área hoje?', hint: '1 = precisa de muita atenção · 5 = muito bem. É a sua percepção, não uma nota do app.' },
+      ...AREAS.map(([k, l]) => ({ k: 'r_' + k, label: l, type: 'chips', options: ['1', '2', '3', '4', '5'], hint: AREA_HINT[k] })),
+      { type: 'head', label: 'Em palavras' }, { k: 'achieved', label: 'Conquistas', type: 'textarea' }, { k: 'hard', label: 'Dificuldades', type: 'textarea' }, { k: 'changed', label: 'Mudanças percebidas', type: 'textarea' },
+      { k: 'photos', label: 'Fotos', type: 'photos', def: [], hint: 'Ficam só neste aparelho e no backup que você exportar.' },
+    ],
+    title: r => (+r.stage ? `Avaliação de ${r.stage} dias` : 'Avaliação inicial'), sub: r => fDate(r.date),
+    check: (v, id) => (AREAS.some(a => v['r_' + a[0]]) || v.achieved || v.hard || v.changed || v.photos?.length ? '' : 'Preencha ao menos uma área, um texto ou uma foto.'),
+  },
+  periods: {
+    one: 'Menstruação', many: 'Menstruações', icon: 'cal', route: 'menstrual', gender: 'a',
+    fields: [{ k: 'start', label: 'Primeiro dia', type: 'date', required: true, def: today, check: notFuture }, { k: 'end', label: 'Último dia', type: 'date', check: notFuture, hint: 'Deixe em branco se ainda não terminou.' }, notes()],
+    title: r => fDate(r.start) + (r.end ? ' a ' + fDate(r.end) : ''), sub: r => (r.end ? plural(Math.round((new Date(r.end) - new Date(r.start)) / 864e5) + 1, 'dia', 'dias') : 'sem data de término'),
+    check: (v, id) => (v.end && v.end < v.start ? 'O último dia não pode ser antes do primeiro.' : D.periods.some(p => p.id !== id && p.start === v.start) ? 'Já existe um registro com esse início.' : ''),
+  },
+  periodDays: {
+    one: 'Sintomas do dia', many: 'Sintomas do ciclo', icon: 'face', route: 'menstrual',
+    fields: [{ k: 'date', label: 'Data', type: 'date', required: true, def: today, check: notFuture },
+      { k: 'flow', label: 'Fluxo', type: 'chips', options: ['Escape', 'Leve', 'Moderado', 'Intenso'] },
+      { k: 'cramp', label: 'Cólica', type: 'chips', options: ['Sem', 'Leve', 'Moderada', 'Forte'] },
+      { k: 'symptoms', label: 'Outros sintomas', ph: 'Ex.: dor de cabeça, inchaço, acne' }, notes()],
+    title: r => fDate(r.date), sub: r => [r.flow && 'fluxo ' + r.flow.toLowerCase(), r.cramp && 'cólica: ' + r.cramp.toLowerCase(), r.symptoms].filter(Boolean).join(' · '),
+  },
+  habitLogs: { one: 'Marcação', many: 'Marcações de hábitos', icon: 'check', route: 'habitos', fields: [], title: r => name('habits', r.habitId), sub: r => `${fRel(r.date)} · ${r.status === 'done' ? 'feito' : 'não feito'}` },
+  goalLogs: { one: 'Marcação de meta', many: 'Marcações de metas', icon: 'flag', route: 'metas', fields: [], title: r => name('goals', r.goalId), sub: r => fRel(r.date) },
+};
+export function habitFreq(h) {
+  const u = h.unit ? ' ' + h.unit : '';
+  if (h.freq === 'weekly') return `${num(h.target, 1)}${u || 'x'} por semana`;
+  if (h.freq === 'months') return `a cada ${plural(h.every, 'mês', 'meses')}`;
+  if (h.counter) return `${h.freq === 'days' ? daysText(h.days) : 'todos os dias'} · ${num(h.target)} vezes por dia`;
+  const f = h.freq === 'days' ? daysText(h.days) : 'todos os dias';
+  return f + (h.kind === 'reduce' && h.limit !== null && h.limit !== undefined ? ` · até ${num(h.limit, 1)}${u}` : h.target ? ` · ${num(h.target, 1)}${u}` : '');
+}
+
+let editing = null;
+// Abre o formulário de qualquer tipo, para criar ou editar.
+export function edit(type, id, preset = {}, after) {
+  const s = SCH[type], old = id ? get(type, id) : null;
+  editing = id || null;
+  const base = old || preset;
+  return form({
+    title: old ? `Editar: ${s.one.toLowerCase()}` : s.one, fields: s.fields, values: s.to ? s.to(base) : base,
+    intro: type === 'meds' ? '<p class="hint box">O app só organiza o que você cadastrar. Dose, horário e mudança de tratamento são definidos com quem acompanha você.</p>' : '',
+    onSave: async v => {
+      const bad = s.check?.(v, id);
+      if (bad) { toast(bad, null, null, 5000); return false; }
+      const rec = await save(type, { ...preset, ...old, ...(s.from ? s.from(v, old) : v) });
+      toast(old ? 'Alteração salva' : 'Registro salvo'); after?.(rec);
+    },
+    onDelete: old ? () => del(type, id) : null,
+  });
+}
+export async function del(type, id) {
+  const n = related(type, id).length;
+  if (!(await ask('Excluir?', n ? `Junto com este item serão excluídos ${plural(n, 'registro ligado', 'registros ligados')} a ele.` : 'Este registro será excluído.', 'Excluir', true))) return false;
+  try { const undo = await remove(type, id); toast('Excluído', 'Desfazer', () => undo().catch(fail)); return true; } catch (e) { fail(e); return false; }
+}
