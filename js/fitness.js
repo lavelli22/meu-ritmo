@@ -3,7 +3,7 @@ import * as C from './calc.js';
 import { D, get, saveMany, saveSettings, remove } from './db.js';
 import { SCH, edit, MODS } from './schemas.js';
 import { $, $$, esc, icon, today, num, dur, fDate, fShort, fRel, fMonth, plural, parseNum, toast, fail, sheet, ask, form, bars, line, meter, ring } from './ui.js';
-import { S, page, card, seg, segv, add, empty, btn, stat, listOf, recent, fmtW, waterButtons, render, go } from './app.js';
+import { S, page, card, seg, segv, add, empty, btn, stat, listOf, recent, fmtW, waterButtons, render, go, markLinked } from './app.js';
 import { WORKOUTS, FOODS, MEALS, MENU, WEEKEND, RECIPES } from './fitness-data.js';
 
 /* ================= DADOS ================= */
@@ -207,7 +207,7 @@ export function fitCard(d) {
   const r = day(d), g = goalsOf(), e = eaten(d), done = r.mod?.join(', ');
   return card('Treino e dieta', `<div class="pair"><button data-a="fitopen:dia~${d}">${icon('run')}<b>Treino</b><span>${esc(done || 'sem registro')} · cardio ${num(r.cardio || 0)} de ${num(g.cardio)} min</span></button><button data-a="fitopen:dieta~${d}">${icon('leaf')}<b>Dieta</b><span>${num(e[0])} de ${num(g.kcal)} kcal · proteína ${num(protein(d))} g</span></button></div>`);
 }
-export const fitArea = () => { const d = today(), m = day(d).mod; return m?.length ? m.join(', ') : 'sem treino hoje'; };
+export const fitArea = (d = today()) => { const m = day(d).mod; return m?.length ? m.join(', ') : 'registrar treino'; };
 const setDate = d => { S.fit = d >= today() ? null : d; S.wk = null; S.menuDay = null; };
 const findEx = id => current().ex.find(e => e.id === id);
 const exFields = [{ k: 'n', label: 'Exercício', required: true }, { k: 'sets', label: 'Séries', type: 'number', int: true, required: true, min: 1, max: 12, def: 3 }, { k: 'reps', label: 'Repetições', required: true, def: '8–12', ph: 'Ex.: 8–12' }, { k: 'bi', type: 'toggle', label: 'Bi-set', text: 'Fazer em bi-set com o próximo' }];
@@ -216,7 +216,10 @@ const newId = () => 'e' + Date.now().toString(36) + Math.random().toString(36).s
 export const FIT_SCREENS = { treinos };
 export const FIT_ACTIONS = {
   fitgo: d => { setDate(d); render(); }, fitday: d => { setDate(d); S.seg.fit = 'dia'; render(); scrollTo(0, 0); }, fitopen: (tab, d) => { setDate(d); S.seg.fit = tab; go('treinos'); },
-  fitmod: m => saveDay(date(), r => ({ mod: r.mod?.includes(m) ? r.mod.filter(x => x !== m) : [...(r.mod || []), m] })),
+  fitmod: async m => {
+    const d = date(); await saveDay(d, r => ({ mod: r.mod?.includes(m) ? r.mod.filter(x => x !== m) : [...(r.mod || []), m] }));
+    const h = m !== 'Descanso' && day(d).mod?.includes(m) && await markLinked('treinos', d); if (h) toast(`Hábito “${h}” concluído`);
+  },
   fitcardio: n => saveDay(date(), r => ({ cardio: Math.max(0, (r.cardio || 0) + +n) })),
   fitrate: (k, n) => saveDay(date(), r => ({ [k]: +r[k] === +n ? null : +n })),
   fitwk: id => { S.wk = id; render(); }, fitedit: () => { S.fitEdit = !S.fitEdit; render(); },

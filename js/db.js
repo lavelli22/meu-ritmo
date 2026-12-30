@@ -4,12 +4,12 @@ import { buildIndex } from './calc.js';
 export const TYPES = ['habits', 'habitLogs', 'water', 'sleep', 'mood', 'careSteps', 'careLogs', 'products', 'skinNotes', 'hairPlan', 'hairEvents',
   'meds', 'medLogs', 'books', 'readings', 'quotes', 'knowledge', 'tasks', 'notes', 'exercises', 'measures', 'goals', 'goalLogs',
   'cycles', 'assessments', 'cycleGoals', 'wins', 'diary', 'periods', 'periodDays',
-  'fitDays', 'workouts', 'liftLogs', 'menus', 'mealLogs'];
+  'fitDays', 'workouts', 'liftLogs', 'menus', 'mealLogs', 'words', 'speechDays', 'money'];
 
 // Registros que deixam de fazer sentido quando o item principal é excluído.
 export const CHILDREN = {
   habits: [['habitLogs', 'habitId'], ['goals', 'habitId']], careSteps: [['careLogs', 'stepId']], meds: [['medLogs', 'medId']],
-  books: [['readings', 'bookId'], ['quotes', 'bookId']], goals: [['goalLogs', 'goalId']],
+  books: [['readings', 'bookId']], goals: [['goalLogs', 'goalId']],
   cycles: [['assessments', 'cycleId'], ['cycleGoals', 'cycleId']],
 };
 
@@ -47,20 +47,22 @@ async function load() {
 export const get = (type, id) => D[type].find(r => r.id === id);
 
 // Grava vários registros numa única transação: ou entram todos, ou nenhum. Com quiet, a tela não é redesenhada.
-export async function saveMany(type, list, quiet) {
+export const saveMany = (type, list, quiet) => saveAll(list.map(r => [type, r]), quiet);
+// Igual, mas aceita tipos diferentes na mesma transação: [[tipo, registro], ...].
+export async function saveAll(entries, quiet) {
   const now = Date.now();
-  const rows = list.map(r => ({ ...r, id: r.id || uid(), type, createdAt: r.createdAt || now, updatedAt: now }));
+  const rows = entries.map(([type, r]) => ({ ...r, id: r.id || uid(), type, createdAt: r.createdAt || now, updatedAt: now }));
   await tx(['records'], t => rows.forEach(r => t.objectStore('records').put(r)));
-  for (const r of rows) { const i = D[type].findIndex(x => x.id === r.id); if (i < 0) D[type].push(r); else D[type][i] = r; }
+  for (const r of rows) { const l = D[r.type], i = l.findIndex(x => x.id === r.id); if (i < 0) l.push(r); else l[i] = r; }
   changed(quiet);
   if (!D.settings.persistAsked) { D.settings.persistAsked = true; navigator.storage?.persist?.().catch(() => {}); }
   return rows;
 }
 export const save = async (type, rec) => (await saveMany(type, [rec]))[0];
-export async function saveSettings(patch) {
+export async function saveSettings(patch, quiet) {
   const next = { ...D.settings, ...patch, id: 'settings', type: 'settings' };
   await tx(['records'], t => t.objectStore('records').put(next));
-  D.settings = next; changed();
+  D.settings = next; changed(quiet);
 }
 export function related(type, id) {
   const out = [];

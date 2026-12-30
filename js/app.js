@@ -1,7 +1,7 @@
 // Navegação, ações e telas principais.
 import * as C from './calc.js';
 import { D, open, get, save, saveMany, saveSettings, remove, onChange, exportAll, checkBackup, restore, wipe, TYPES } from './db.js';
-import { SCH, edit, del, habitFreq, CATS, MOOD, AUTO, lab } from './schemas.js';
+import { SCH, edit, del, habitFreq, CATS, MOOD, AUTO, LINKS, linkOf, lab } from './schemas.js';
 import { $, $$, esc, icon, today, num, pct, dur, fDate, fShort, fLong, fMonth, fMon, fRel, plural, DOW3, toast, fail, sheet, ask, form, bars, meter, ring, level, heatMonth } from './ui.js';
 import { PHRASES } from './phrases.js';
 import { reminders, buildIcs, startWatch } from './reminders.js';
@@ -9,6 +9,9 @@ import { AREAS_SCREENS, AREA_ACTIONS } from './areas.js';
 import { EVOLUTION, EVO_ACTIONS, loadPhotos } from './evolution.js';
 import { PERIOD_SCREENS, PERIOD_ACTIONS, periodStats, periodCard } from './period.js';
 import { FIT_SCREENS, FIT_ACTIONS, fitCard, fitArea } from './fitness.js';
+import { READ_SCREENS, READ_ACTIONS, READ_EDITORS, readArea, readShort, openReading, bookPreset, migrateBooks } from './reading.js';
+import { SPEECH_SCREENS, SPEECH_ACTIONS, speechArea, speechShort, wipeTakes } from './speech.js';
+import { MONEY_SCREENS, MONEY_ACTIONS, MONEY_EDITORS, moneyCard, moneyArea } from './money.js';
 
 export const S = { date: today(), agenda: today(), seg: {}, filter: {}, q: {}, offset: {} };
 export const go = r => { if (location.hash === '#/' + r) render(); else location.hash = '#/' + r; };
@@ -49,8 +52,25 @@ const stateText = (h, s) => {
 };
 export function habitRow(h, date) {
   const s = C.habitDay(D, h, date), wk = h.freq === 'weekly' ? C.habitWeek(D, h, date) : null;
-  return `<li class="row hab ${s.state}"><button class="tick ${s.state}" data-a="tick:${esc(h.id)}~${date}" aria-pressed="${s.state === 'done'}" aria-label="${s.state === 'done' ? 'Desmarcar' : 'Concluir'} ${esc(h.name)}">${icon(s.state === 'missed' ? 'x' : 'check')}</button><button class="grow" data-a="habit:${esc(h.id)}~${date}"><b>${esc(h.name)}</b><span>${wk ? `${num(wk.value, 1)} de ${num(wk.target, 1)}${h.unit ? ' ' + esc(h.unit) : ''} na semana` : esc(stateText(h, s))}${h.time && !wk && stateText(h, s) !== h.time ? ' · ' + esc(h.time) : ''}</span></button>${icon('dots', 'dim')}</li>`;
+  return `<li class="row hab ${s.state}"><button class="tick ${s.state}" data-a="tick:${esc(h.id)}~${date}" aria-pressed="${s.state === 'done'}" aria-label="${s.state === 'done' ? 'Desmarcar' : 'Concluir'} ${esc(h.name)}">${icon(s.state === 'missed' ? 'x' : 'check')}</button><button class="grow" data-a="habit:${esc(h.id)}~${date}"><b>${esc(h.name)}</b><span>${wk ? `${num(wk.value, 1)} de ${num(wk.target, 1)}${h.unit ? ' ' + esc(h.unit) : ''} na semana` : esc(stateText(h, s))}${h.time && !wk && stateText(h, s) !== h.time ? ' · ' + esc(h.time) : ''}</span></button>${linkOf(h) ? `<button class="ib" data-a="openlink:${linkOf(h)}~${date}" aria-label="Abrir ${esc(lab(LINKS, linkOf(h)))}">${icon(LINKICON[linkOf(h)])}</button>` : icon('dots', 'dim')}</li>`;
 }
+/* ---------- Hábito ligado a uma área ---------- */
+const LINKICON = { leitura: 'book', treinos: 'run', oratoria: 'mic', financas: 'money', agua: 'drop', sono: 'moon', cuidado: 'face', conhecimento: 'bulb' };
+function openLink(area, date) {
+  if (area === 'leitura') return openReading(date);
+  if (area === 'treinos') return A.fitopen('dia', date);
+  if (area === 'financas') return A.moneyopen(date.slice(0, 7));
+  if (area === 'oratoria') S.seg.fala = 'trilha';
+  go(area);
+}
+// Caminho inverso: registrar na área conclui o hábito ligado a ela, se for um só e ainda estiver sem marcação. Devolve o nome dele.
+export async function markLinked(area, date) {
+  const l = D.habits.filter(h => !h.auto && !h.counter && linkOf(h) === area && C.habitActive(h, date));
+  const h = l[0]; if (l.length !== 1 || h.target && h.freq !== 'weekly' || h.freq === 'weekly' && h.unit || D.idx.habitLog.get(h.id + '|' + date)) return '';
+  await setLog(h, date, 'done', 1); return h.name;
+}
+const SHORTCUTS = [['treinos', 'Treino e dieta', 'run', fitArea], ['leitura', 'Biblioteca', 'book', readShort], ['oratoria', 'Oratória', 'mic', speechShort]];
+const shortcuts = d => `<nav class="shorts" aria-label="Atalhos">${SHORTCUTS.map(([r, l, i, f]) => `<button data-a="${r === 'treinos' ? 'fitopen:dia~' + d : 'go:' + r}">${icon(i)}<b>${l}</b><span>${esc(f(d))}</span></button>`).join('')}</nav>`;
 export const slotRow = (x, date) => { const st = x.log?.status, low = C.medLow(D, x.med, today()); return `<li class="row hab ${st === 'taken' ? 'done' : ''}"><button class="tick ${st === 'taken' ? 'done' : st === 'skipped' ? 'missed' : ''}" data-a="dose:${esc(x.med.id)}~${date}~${esc(x.time)}" aria-pressed="${st === 'taken'}" aria-label="Registrar ${esc(x.med.name)} ${esc(x.time)}">${icon(st === 'skipped' ? 'x' : 'check')}</button><button class="grow" data-a="slot:${esc(x.med.id)}~${date}~${esc(x.time)}"><b>${esc(x.med.name)}</b><span>${esc([x.time, x.med.dose, st === 'taken' && x.log.takenAt ? 'tomado às ' + x.log.takenAt : st === 'skipped' ? 'não tomado' : ''].filter(Boolean).join(' · '))}</span></button>${low?.low ? '<em class="tag warn">acabando</em>' : ''}</li>`; };
 export const taskRow = t => `<li class="row hab ${t.done ? 'done' : ''}"><button class="tick ${t.done ? 'done' : ''}" data-a="task:${esc(t.id)}" aria-pressed="${!!t.done}" aria-label="${t.done ? 'Reabrir' : 'Concluir'} ${esc(t.title)}">${icon('check')}</button><button class="grow" data-a="edit:tasks~${esc(t.id)}"><b>${esc(t.title)}</b><span>${esc(SCH.tasks.sub(t))}</span></button>${t.priority === 'alta' && !t.done ? '<em class="tag warn">alta</em>' : ''}</li>`;
 export const top3 = date => { const t = D.tasks.filter(x => x.top && x.date === date); return `<ul class="list top3">${t.map(taskRow).join('')}${t.length < 3 ? `<li class="row"><button class="slot" data-a="new:tasks~top:${date}">${icon('plus')}Escolher a ${t.length + 1}ª tarefa importante</button></li>` : ''}</ul>`; };
@@ -75,8 +95,10 @@ function hoje() {
   const cM = C.careRoutine(D, 'manha', d), cN = C.careRoutine(D, 'noite', d);
   const [, m, dd] = d.split('-').map(Number), phrase = PHRASES[(m * 31 + dd) % PHRASES.length];
   return `<div class="top"><div class="grow"><p class="date">${esc(fLong(d))}</p><h1>${isT ? `${hello()}${D.settings.name ? ', ' + esc(D.settings.name) : ''}` : esc(fRel(d))}</h1></div><button class="ib" data-a="search" aria-label="Pesquisar">${icon('search')}</button><button class="ib" data-a="go:ajustes" aria-label="Ajustes">${icon('gear')}</button><button class="ib accent" data-a="quick" aria-label="Novo registro">${icon('plus')}</button></div>
+  ${shortcuts(d)}
   ${rhythm(d)}${isT ? notices() : `<button class="notice" data-a="day:${today()}">${icon('cal')}<span><b>Você está vendo outro dia</b>O que marcar aqui fica em ${esc(fDate(d))}. Toque para voltar a hoje.</span></button>`}
   <section class="hero">${ring(st.progress, st.scheduled ? Math.round((st.progress || 0) * 100) + '%' : '–', st.scheduled ? 'do dia' : 'sem hábitos')}<div class="herot"><p><b>${st.done}</b> de ${plural(st.scheduled, 'hábito concluído', 'hábitos concluídos')}</p><p><b>${st.none + st.partial}</b> ${isT ? (st.none + st.partial === 1 ? 'pendente' : 'pendentes') : 'sem registro completo'}</p><p><b>${num(sk.current)}</b> ${sk.current === 1 ? 'dia seguido' : 'dias seguidos'}</p></div><blockquote>${esc(phrase)}</blockquote></section>
+  ${moneyCard(d)}
   ${card('Hábitos', hs.length ? `<ul class="list">${pend.map(h => habitRow(h, d)).join('')}${closed.map(h => habitRow(h, d)).join('')}</ul>${st.none ? `<button class="link" data-a="closeday:${d}">Encerrar o dia: marcar os sem registro como não feitos</button>` : ''}` : empty(D.habits.length ? 'Nenhum hábito previsto para este dia.' : 'Crie o primeiro hábito e acompanhe no seu ritmo.', btn('Criar hábito', 'new:habits')), add('habits', 'Novo'))}
   ${card('Top 3 do dia', top3(d), '<button class="link" data-a="go:agenda">Agenda</button>')}
   ${card('Água', `<div class="big"><b>${fmtW(w)}</b><span>${g ? `de ${fmtW(g)}` : 'sem meta definida'}</span></div>${g ? meter(w / g, 'Hidratação') : ''}${waterButtons(d)}`, `<button class="link" data-a="go:agua">Detalhes</button>`)}
@@ -108,11 +130,12 @@ function habitSheet(id, date) {
     <div class="row3"><button class="btn ghost ${s.state === 'done' ? 'on' : ''}" data-s="done" ${h.auto ? 'hidden' : ''}>${red ? 'Evitei' : 'Feito'}</button><button class="btn ghost ${s.state === 'missed' ? 'on' : ''}" data-s="missed" ${h.auto && !['none', 'missed'].includes(s.state) ? 'hidden' : ''}>${red ? 'Aconteceu' : 'Não feito'}</button><button class="btn ghost" data-s="none" ${log ? '' : 'disabled'}>Limpar</button></div>
     <div class="stats">${stat(num(sk.current), h.freq === 'months' ? `${sk.unit} registradas` : `${sk.unit} seguidos`)}${stat(num(sk.best), 'melhor')}${stat(pct(p.rate), 'conclusão', plural(p.recorded, 'registro', 'registros'))}</div>
     <p class="lbl">${esc(fMonth(m0))}</p>${heatMonth(m0, C.monthEnd(m0), x => { const y = C.habitDay(D, h, x); return { level: y.state === 'none' ? 'none' : level(y.score), text: { done: 'feito', partial: 'em parte', missed: 'não feito', none: 'sem dados' }[y.state], off: true }; })}
-    <div class="row2"><button class="btn ghost" data-pause>${ended ? 'Retomar' : 'Pausar'}</button><button class="btn" data-edit>Editar hábito</button></div>`);
-  const put = async (status, value) => { try { if (status === 'none') { if (log) await remove('habitLogs', log.id); } else await setLog(h, date, status, value); d.close(); if (status === 'done') cheer(); } catch (e) { fail(e); } };
+    ${linkOf(h) ? `<button class="btn ghost wide" data-open>Abrir ${esc(lab(LINKS, linkOf(h)))}</button>` : ''}<div class="row2"><button class="btn ghost" data-pause>${ended ? 'Retomar' : 'Pausar'}</button><button class="btn" data-edit>Editar hábito</button></div>`);
+  const put = async (status, value) => { try { if (status === 'none') { if (log) await remove('habitLogs', log.id); } else await setLog(h, date, status, value); d.close(); if (status === 'done') after(h, date); } catch (e) { fail(e); } };
   const can = () => { if (date > today()) { toast('Ainda não dá para marcar um dia futuro.'); return false; } return true; };
   $$('[data-s]', d).forEach(b => (b.onclick = () => can() && put(b.dataset.s, b.dataset.s === 'done' ? (red ? 0 : h.freq === 'weekly' ? 1 : h.target || 1) : null)));
   if (qty) $('[data-q]', d).onclick = async () => { const { parseNum } = await import('./ui.js'); const v = parseNum($('#qv', d).value); if (v === null || Number.isNaN(v) || v < 0) return toast('Digite uma quantidade válida.'); if (can()) put(red ? 'done' : v > 0 ? 'done' : 'missed', v); };
+  if (linkOf(h)) $('[data-open]', d).onclick = () => { d.close(); openLink(linkOf(h), date); };
   $('[data-edit]', d).onclick = () => { d.close(); edit('habits', id); };
   $('[data-pause]', d).onclick = async () => { try { await save('habits', { ...h, end: ended ? null : C.addDays(t, -1) < h.start ? h.start : C.addDays(t, -1) }); d.close(); toast(ended ? 'Hábito retomado' : 'Hábito pausado. O histórico foi mantido.'); } catch (e) { fail(e); } };
 }
@@ -121,13 +144,15 @@ async function setLog(h, date, status, value) {
   return save('habitLogs', { ...old, habitId: h.id, date, status, value });
 }
 export const cheer = () => { const s = C.dayStats(D, today()); if (s.scheduled && s.done === s.scheduled) toast('Tudo concluído por hoje. Aproveite o descanso.'); };
+// Hábito concluído: se ele é ligado a uma área, abre a área para anotar o que foi feito.
+function after(h, date) { const l = linkOf(h); if (l && date <= today()) { openLink(l, date); toast(`“${h.name}” concluído. Anote aqui, se quiser.`); } else cheer(); }
 
 /* ================= ÁREAS ================= */
-const AREA_LIST = [['treinos', 'Treino e dieta', 'run', fitArea],
+const AREA_LIST = [['treinos', 'Treino e dieta', 'run', fitArea], ['leitura', 'Biblioteca', 'book', readArea], ['oratoria', 'Oratória', 'mic', speechArea], ['financas', 'Finanças', 'money', moneyArea],
   ['menstrual', 'Ciclo menstrual', 'cycle', () => { const l = periodStats().last; return l ? 'dia ' + (C.diffDays(l.start, today()) + 1) + ' do ciclo' : 'sem registro'; }],
   ['agua', 'Água', 'drop', () => { const w = C.waterTotal(D, today()); return w ? fmtW(w) + ' hoje' : 'sem registro hoje'; }], ['sono', 'Sono e disposição', 'moon', () => { const s = C.sleepOn(D, today()); return s === null ? 'sem registro hoje' : dur(s); }],
   ['cuidado', 'Autocuidado', 'face', () => `${C.on(D, 'careLogs', today()).filter(l => l.status === 'done').length} cuidados hoje`], ['medicacoes', 'Suplementos e medicações', 'pill', () => { const s = C.medSlots(D, today()); return s.length ? `${s.filter(x => x.log?.status === 'taken').length} de ${s.length} hoje` : 'nada previsto hoje'; }],
-  ['conhecimento', 'Conhecimento do dia', 'bulb', () => plural(D.knowledge.length, 'guardado', 'guardados')], ['metas', 'Metas e desafios', 'flag', () => plural(D.goals.filter(g => !['exercise', 'pages', 'minutes'].includes(g.metric) && C.goalProgress(D, g, today()).status === 'ativa').length, 'ativa', 'ativas')],
+  ['conhecimento', 'Conhecimento do dia', 'bulb', () => plural(D.knowledge.length, 'guardado', 'guardados')], ['metas', 'Metas e desafios', 'flag', () => plural(D.goals.filter(g => g.metric !== 'exercise' && C.goalProgress(D, g, today()).status === 'ativa').length, 'ativa', 'ativas')],
   ['jornada', 'Meu antes e depois', 'journey', () => { const c = recent('cycles')[0]; return c ? `dia ${C.cycleInfo(c, today()).day} de 90` : 'comece quando quiser'; }], ['conquistas', 'Conquistas', 'medal', () => plural(C.achievements(D, today()).filter(a => a.won).length, 'recebida', 'recebidas')],
   ['lembretes', 'Lembretes', 'bell', () => plural(reminders().length, 'ligado', 'ligados')], ['ajustes', 'Ajustes e backup', 'gear', () => 'nome, tema, dados']];
 const areas = () => page('Áreas', '', `<div class="areas">${AREA_LIST.map(([r, l, i, f]) => `<button data-a="go:${r}">${icon(i)}<b>${esc(l)}</b><span>${esc(f())}</span></button>`).join('')}</div>`);
@@ -141,9 +166,9 @@ function lista(type) {
   return page(SCH[type].many, plural(all.length, 'registro', 'registros'), `<label class="searchbar">${icon('search')}<input type="search" data-q="${type}" value="${esc(S.q[type] || '')}" placeholder="Pesquisar" aria-label="Pesquisar em ${esc(SCH[type].many)}"></label>${filterChips('l' + type, facets)}${rows.length ? card('', `<ul class="list">${rows.slice(0, lim).map(r => rowOf(type, r)).join('')}</ul>${rows.length > lim ? `<button class="link" data-a="more:${type}">Mostrar mais</button>` : ''}`) : empty(all.length ? 'Nada encontrado com esse filtro.' : 'Nenhum registro ainda.')}`, SCH[type].route);
 }
 const norm = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-const searchText = (type, r) => [SCH[type].title(r), SCH[type].sub(r), r.notes, r.text, r.author, r.brand, r.source, r.result, r.who, r.achieved, r.hard, r.changed, r.q1, r.q2, r.q3, r.q4, r.q5, r.q6].filter(Boolean).join(' ');
+const searchText = (type, r) => [SCH[type].title(r), SCH[type].sub(r), r.notes, r.text, r.tr, r.sentence, r.author, r.brand, r.source, r.result, r.who, r.achieved, r.hard, r.changed, r.q1, r.q2, r.q3, r.q4, r.q5, r.q6].filter(Boolean).join(' ');
 function searchSheet() {
-  const types = ['habits', 'tasks', 'notes', 'knowledge', 'products', 'skinNotes', 'hairEvents', 'hairPlan', 'meds', 'goals', 'cycleGoals', 'wins', 'diary', 'assessments', 'careSteps', 'sleep', 'mood', 'measures', 'periodDays'];
+  const types = ['habits', 'tasks', 'notes', 'knowledge', 'books', 'readings', 'quotes', 'words', 'money', 'products', 'skinNotes', 'hairEvents', 'hairPlan', 'meds', 'goals', 'cycleGoals', 'wins', 'diary', 'assessments', 'careSteps', 'sleep', 'mood', 'measures', 'periodDays'];
   const d = sheet('Pesquisar', `<label class="searchbar">${icon('search')}<input type="search" id="gs" placeholder="Hábito, tarefa, anotação" aria-label="Pesquisar em tudo"></label><div id="gr"><p class="hint">Digite ao menos 2 letras.</p></div>`, { cls: 'tall' });
   const inp = $('#gs', d); inp.focus();
   inp.oninput = () => {
@@ -168,7 +193,7 @@ function ajustes() {
   return page('Ajustes', '', `${card('Você', `<ul class="list"><li class="row"><button class="grow" data-a="profile"><b>${esc(s.name || 'Definir nome')}</b><span>Nome usado na saudação</span></button></li><li class="row"><button class="grow" data-a="watergoal"><b>${C.waterGoal(D, today()) ? fmtW(C.waterGoal(D, today())) : 'Definir meta'}</b><span>Meta diária de água</span></button></li></ul>`)}
   ${card('Aparência', `<div class="seg">${[['auto', 'Automático'], ['light', 'Claro'], ['dark', 'Escuro']].map(([k, l]) => `<button data-a="theme:${k}" aria-selected="${(s.theme || 'auto') === k}">${l}</button>`).join('')}</div>`)}
   ${card('Cópia de segurança', `<p>${plural(n, 'registro neste aparelho', 'registros neste aparelho')}. ${s.lastBackup ? 'Último backup em ' + fDate(C.ymd(new Date(s.lastBackup))) + '.' : 'Nenhum backup feito.'}</p><p class="hint">O arquivo contém dados de saúde e fotos, sem senha. Guarde em lugar seu.</p>${btn('Exportar backup', 'backup', 'wide')}<label class="btn ghost wide file">Restaurar backup<input type="file" accept=".json,application/json" data-restore></label>${btn('Exportar planilha (CSV)', 'csv', 'ghost wide')}`)}
-  ${card('Privacidade', '<p>Tudo fica gravado neste aparelho. O app não tem conta, servidor nem rastreamento. Apagar o ícone da Tela de Início ou os dados de sites no iPhone apaga os registros: exporte um backup antes.</p>')}
+  ${card('Privacidade', '<p>Tudo fica gravado neste aparelho. O app não tem conta, servidor nem rastreamento. Na Biblioteca, só saem para a internet o texto que você manda traduzir (MyMemory), a palavra procurada (Dicionário Aberto e Wikcionário) e a busca de livros com as capas (Open Library e BrasilAPI). Apagar o ícone da Tela de Início ou os dados de sites no iPhone apaga os registros: exporte um backup antes.</p>')}
   ${card('Instalação', `<p>${standalone() ? 'O app está instalado na Tela de Início.' : 'No iPhone, abra no Safari, toque em Compartilhar e em “Adicionar à Tela de Início”.'}</p><p class="hint" id="store"></p>`)}
   ${btn('Apagar todos os dados', 'wipe', 'danger ghost wide')}`, 'areas');
 }
@@ -197,15 +222,19 @@ export function toCsv(type) {
 }
 
 /* ================= AÇÕES ================= */
-const QUICK = [['water', 'Água'], ['sleep', 'Sono'], ['mood', 'Disposição'], ['tasks', 'Tarefa'], ['knowledge', 'Conhecimento'], ['notes', 'Anotação'], ['skinNotes', 'Pele'], ['wins', 'Conquista'], ['diary', 'Diário'], ['habits', 'Hábito'], ['measures', 'Medidas'], ['periodDays', 'Ciclo']];
+const QUICK = [['water', 'Água'], ['sleep', 'Sono'], ['mood', 'Disposição'], ['tasks', 'Tarefa'], ['knowledge', 'Conhecimento'], ['notes', 'Anotação'], ['skinNotes', 'Pele'], ['wins', 'Conquista'], ['diary', 'Diário'], ['habits', 'Hábito'], ['measures', 'Medidas'], ['periodDays', 'Ciclo'], ['readings', 'Leitura'], ['money~out', 'Gasto'], ['money~in', 'Entrada']];
 export const A = {
   go, back: r => (history.length > 1 && S.depth > 0 ? history.back() : go(r)), search: searchSheet,
   seg: (k, v) => { S.seg[k] = v; render(); }, filter: (k, v) => { S.filter[k] = v || ''; render(); }, more: t => { S.offset[t] = (S.offset[t] || 60) + 100; render(); },
   day: d => { S.date = d > today() ? today() : d; render(); },
   heat: d => { const s = C.dayStats(D, d), x = sheet(fLong(d), `<div class="stats">${stat(s.done, 'feitos')}${stat(s.partial, 'em parte')}${stat(s.missed, 'não feitos')}${stat(s.none, 'sem dados')}</div><p class="hint">${s.rate === null ? 'Sem registros neste dia. Isso não conta como falha.' : `Conclusão de ${pct(s.rate)} entre os hábitos registrados.`}</p><button class="btn wide" data-open>Abrir este dia</button>`); $('[data-open]', x).onclick = () => { x.close(); S.date = d; go('hoje'); }; },
-  quick: () => { const d = sheet('Registrar', `<div class="quickgrid">${QUICK.map(([t, l]) => `<button data-a="new:${t}">${icon(SCH[t].icon)}${esc(l)}</button>`).join('')}</div>`); d.addEventListener('click', e => e.target.closest('[data-a]') && d.close()); },
+  quick: () => { const d = sheet('Registrar', `<div class="quickgrid">${QUICK.map(([t, l]) => `<button data-a="new:${t}">${icon(SCH[t.split('~')[0]].icon)}${esc(l)}</button>`).join('')}</div>`); d.addEventListener('click', e => e.target.closest('[data-a]') && d.close()); },
+  openlink: openLink,
   new: (type, p = '') => {
     const preset = {}, viewing = route()[0] === 'hoje' ? S.date : null;
+    if (type === 'readings') return A.read('', viewing);
+    if (type === 'money') return A.money(p || 'out', (viewing || today()).slice(0, 7));
+    if (type === 'quotes' || type === 'words') return edit(type, null, bookPreset(p));
     if (p.startsWith('top:')) Object.assign(preset, { top: true, date: p.slice(4) }); else if (/^\d{4}-/.test(p)) preset.date = p; else if (p === 'reduce') preset.kind = 'reduce'; else if (p === 'pele' || p === 'cabelo') preset.area = p; else if (p === 'manha' || p === 'noite') preset.period = p;
     else if (p.startsWith('cycle:')) preset.cycleId = p.slice(6);
     else if (viewing && ['water', 'sleep', 'mood', 'tasks', 'knowledge', 'skinNotes', 'wins'].includes(type)) preset.date = viewing;
@@ -214,7 +243,7 @@ export const A = {
     if (type === 'mood') preset.level = undefined;
     edit(type, mood ? mood.id : null, preset);
   },
-  edit: (t, id) => (t === 'habitLogs' ? habitSheet(get(t, id).habitId, get(t, id).date) : t === 'goalLogs' ? del(t, id) : edit(t, id)), del: (t, id) => del(t, id), habit: habitSheet,
+  edit: (t, id) => (t === 'habitLogs' ? habitSheet(get(t, id).habitId, get(t, id).date) : t === 'goalLogs' ? del(t, id) : EDITORS[t] ? EDITORS[t](id) : edit(t, id)), del: (t, id) => del(t, id), habit: habitSheet,
   tick: async (id, date) => {
     const h = get('habits', id), s = C.habitDay(D, h, date);
     if (h.counter && date <= today()) {
@@ -223,12 +252,12 @@ export const A = {
       const n = (s.state === 'partial' ? s.value : 0) + 1;
       await setLog(h, date, 'done', n);
       toast(`${h.name}: ${n} de ${s.target}`, 'Desfazer', () => (n > 1 ? setLog(h, date, 'done', n - 1) : remove('habitLogs', D.idx.habitLog.get(id + '|' + date).id)).catch(fail));
-      return cheer();
+      return n >= s.target ? after(h, date) : null;
     }
-    if (h.auto) { go({ water: 'agua', sleep: 'sono', careM: 'cuidado', careN: 'cuidado', train: 'treinos' }[h.auto]); return toast('Este hábito é marcado pelos registros desta área.'); }
+    if (h.auto) { openLink(linkOf(h), date); return toast('Este hábito é marcado pelos registros desta área.'); }
     if (s.state === 'done') await remove('habitLogs', D.idx.habitLog.get(id + '|' + date).id);
     else if (h.freq === 'weekly' && h.unit || (h.kind === 'reduce' && h.limit !== null && h.limit !== undefined)) habitSheet(id, date);
-    else { await setLog(h, date, 'done', h.kind === 'reduce' ? 0 : h.freq === 'weekly' ? 1 : h.target || 1); cheer(); }
+    else { await setLog(h, date, 'done', h.kind === 'reduce' ? 0 : h.freq === 'weekly' ? 1 : h.target || 1); after(h, date); }
   },
   closeday: async date => {
     const rows = D.habits.filter(h => C.habitScheduled(h, date) && C.habitDay(D, h, date).state === 'none');
@@ -256,11 +285,12 @@ export const A = {
   perm: async () => { const p = await Notification.requestPermission(); toast(p === 'granted' ? 'Notificações permitidas' : 'Notificações não permitidas'); render(); },
   ics: () => form({ title: 'Enviar para o Calendário', saveLabel: 'Preparar arquivo', values: { discreet: true }, fields: [{ k: 'discreet', type: 'toggle', label: 'Discreto', text: 'Não mostrar o nome das medicações', hint: 'O Calendário costuma sincronizar com iCloud ou Google e pode aparecer na tela bloqueada.' }], onSave: v => { const ics = buildIcs(reminders(), v.discreet); setTimeout(() => deliver('meu-ritmo-lembretes.ics', ics, 'text/calendar', 'Escolha o Calendário ou salve em Arquivos e abra por lá para adicionar os eventos.'), 50); } }),
   backup: async () => { const o = await exportAll(); deliver(`meu-ritmo-backup-${today()}.json`, JSON.stringify(o), 'application/json', 'Sugestão: Salvar em Arquivos.', () => saveSettings({ lastBackup: Date.now() })); },
-  csv: () => { const ts = TYPES.filter(t => D[t].length && !['books', 'readings', 'quotes', 'workouts', 'menus'].includes(t)); if (!ts.length) return toast('Ainda não há registros para exportar.'); form({ title: 'Exportar planilha', saveLabel: 'Preparar arquivo', fields: [{ k: 't', label: 'O que exportar', type: 'select', required: true, options: ts.map(t => [t, SCH[t].many]) }], onSave: v => { const c = toCsv(v.t); setTimeout(() => deliver(`meu-ritmo-${v.t}-${today()}.csv`, c, 'text/csv'), 50); } }); },
-  wipe: async () => { if (await ask('Apagar tudo?', 'Todos os registros, fotos e ajustes deste aparelho serão apagados. Sem um backup, não há como recuperar.', 'Continuar', true) && await ask('Tem certeza?', 'Esta é a última confirmação.', 'Apagar tudo', true)) { await wipe(); toast('Dados apagados'); start(); } },
+  csv: () => { const ts = TYPES.filter(t => D[t].length && !['workouts', 'menus'].includes(t)); if (!ts.length) return toast('Ainda não há registros para exportar.'); form({ title: 'Exportar planilha', saveLabel: 'Preparar arquivo', fields: [{ k: 't', label: 'O que exportar', type: 'select', required: true, options: ts.map(t => [t, SCH[t].many]) }], onSave: v => { const c = toCsv(v.t); setTimeout(() => deliver(`meu-ritmo-${v.t}-${today()}.csv`, c, 'text/csv'), 50); } }); },
+  wipe: async () => { if (await ask('Apagar tudo?', 'Todos os registros, fotos e ajustes deste aparelho serão apagados. Sem um backup, não há como recuperar.', 'Continuar', true) && await ask('Tem certeza?', 'Esta é a última confirmação.', 'Apagar tudo', true)) { await wipe(); await wipeTakes(); toast('Dados apagados'); start(); } },
   onboard: () => onboard(),
 };
-Object.assign(A, AREA_ACTIONS, PERIOD_ACTIONS, FIT_ACTIONS, EVO_ACTIONS);
+Object.assign(A, AREA_ACTIONS, PERIOD_ACTIONS, FIT_ACTIONS, READ_ACTIONS, SPEECH_ACTIONS, MONEY_ACTIONS, EVO_ACTIONS);
+const EDITORS = { ...READ_EDITORS, ...MONEY_EDITORS };
 async function pickRestore(input) {
   const f = input.files[0]; input.value = ''; if (!f) return;
   try {
@@ -295,7 +325,7 @@ function onboard() {
 }
 
 /* ================= ROTEADOR ================= */
-const ROUTES = { hoje, habitos, areas, lista, lembretes, ajustes, ...AREAS_SCREENS, ...PERIOD_SCREENS, ...FIT_SCREENS, ...EVOLUTION };
+const ROUTES = { hoje, habitos, areas, lista, lembretes, ajustes, ...AREAS_SCREENS, ...PERIOD_SCREENS, ...FIT_SCREENS, ...READ_SCREENS, ...SPEECH_SCREENS, ...MONEY_SCREENS, ...EVOLUTION };
 const TABS = [['hoje', 'Hoje', 'sun'], ['agenda', 'Agenda', 'cal'], ['habitos', 'Hábitos', 'list'], ['areas', 'Áreas', 'grid'], ['evolucao', 'Evolução', 'chart']];
 export const route = () => { const [r, a] = location.hash.replace(/^#\/?/, '').split('/'); return ROUTES[r] ? [r, a] : ['hoje']; };
 export function render() {
@@ -315,6 +345,7 @@ function theme() { const t = D.settings.theme || 'auto', dark = t === 'dark' || 
 async function migrate() {
   const old = D.habits.filter(h => h.auto === 'exercise' || h.auto === 'reading');
   if (old.length) await saveMany('habits', old.map(h => ({ ...h, auto: null })));
+  await migrateBooks();
 }
 function start() { migrate().catch(fail); if (!D.settings.name) onboard(); else { $('#nav').hidden = false; render(); } }
 

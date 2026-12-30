@@ -1,7 +1,9 @@
 // Descrição de cada tipo de registro: campos do formulário, título e detalhe nas listas, busca e CSV.
-import { D, get, save, remove, related } from './db.js';
+import { D, get, save, saveSettings, remove, related } from './db.js';
 import { addDays, sleepMinutes, hm, medStock, goalAt, cycleInfo } from './calc.js';
-import { form, ask, toast, fail, today, fRel, fDate, fShort, num, dur, plural, DOW3 } from './ui.js';
+import { GENRES, OTHER, STATUS, TAGS, REASONS, genre, authors } from './reading-logic.js';
+import { translate, define } from './reading-api.js';
+import { esc, form, ask, toast, fail, today, fRel, fDate, fShort, num, dur, plural, DOW3 } from './ui.js';
 
 export const CATS = ['Saúde', 'Autocuidado', 'Intelectual', 'Produtividade', 'Pessoal'];
 export const TASKCATS = ['Estudos', 'Trabalho', 'Casa', 'Saúde', 'Finanças', 'Pessoal'];
@@ -10,11 +12,10 @@ export const QUALITY = [['1', 'Péssima'], ['2', 'Ruim'], ['3', 'Regular'], ['4'
 export const MOOD = [['1', 'Muito baixa'], ['2', 'Baixa'], ['3', 'Média'], ['4', 'Boa'], ['5', 'Muito boa']];
 export const AREAS = [['saude', 'Saúde'], ['autocuidado', 'Autocuidado'], ['intelectual', 'Intelectual'], ['produtividade', 'Produtividade'], ['disciplina', 'Disciplina'], ['pessoal', 'Desenvolvimento pessoal']];
 export const AREA_HINT = { saude: 'hidratação, sono, disposição', autocuidado: 'pele e cabelo', intelectual: 'estudos, aprendizados', produtividade: 'tarefas, organização', disciplina: 'consistência dos hábitos', pessoal: 'conquistas, dificuldades, mudanças' };
-export const AUTO = [['water', 'Meta de água atingida'], ['sleep', 'Sono registrado'], ['careM', 'Rotina da manhã concluída'], ['careN', 'Rotina da noite concluída'], ['train', 'Treino registrado']];
+export const AUTO = [['water', 'Meta de água atingida'], ['sleep', 'Sono registrado'], ['careM', 'Rotina da manhã concluída'], ['careN', 'Rotina da noite concluída'], ['train', 'Treino registrado'], ['read', 'Leitura registrada'], ['speech', 'Treino de oratória registrado']];
 export const MODS = ['Musculação', 'Jump', 'Hyrox', 'Corrida', 'Luta', 'Caminhada', 'Descanso'];
-export const METRICS = [['habit', 'Dias em que concluí um hábito'], ['water', 'Dias com a meta de água atingida'], ['sleep', 'Dias com sono registrado'], ['train', 'Dias de treino'], ['care', 'Dias com rotina de autocuidado'], ['manual', 'Marcar eu mesmo a cada dia']];
+export const METRICS = [['habit', 'Dias em que concluí um hábito'], ['water', 'Dias com a meta de água atingida'], ['sleep', 'Dias com sono registrado'], ['train', 'Dias de treino'], ['pages', 'Páginas lidas'], ['minutes', 'Minutos de leitura'], ['speech', 'Dias de treino de oratória'], ['care', 'Dias com rotina de autocuidado'], ['manual', 'Marcar eu mesmo a cada dia']];
 export const DIARY = [['q1', 'O que mudou na minha rotina?'], ['q2', 'Qual hábito consegui incorporar?'], ['q3', 'Do que mais me orgulho?'], ['q4', 'O que ainda preciso melhorar?'], ['q5', 'Como estou me sentindo em relação à minha evolução?'], ['q6', 'Quais são minhas próximas metas?']];
-export const BOOKST = [['quero', 'Quero ler'], ['lendo', 'Lendo'], ['concluido', 'Concluído'], ['abandonado', 'Abandonado']];
 export const HAIR = ['Hidratação', 'Nutrição', 'Reconstrução'];
 export const CGST = [['andamento', 'Em andamento'], ['alcancada', 'Alcançada'], ['parcial', 'Alcançada em parte'], ['ajustar', 'Precisa de ajuste']];
 export const lab = (opts, k) => (opts.find(o => o[0] === String(k)) || [, ''])[1];
@@ -24,7 +25,41 @@ const notFuture = v => (v && v > today() ? 'Use hoje ou uma data passada.' : '')
 const date = (x = {}) => ({ k: 'date', label: 'Data', type: 'date', required: true, def: today, check: notFuture, ...x });
 const notes = (x = {}) => ({ k: 'notes', label: 'Observações', type: 'textarea', ...x });
 const products = area => () => D.products.filter(p => !area || p.area === area).map(p => [p.id, p.name]);
+const bookOpts = () => [...D.books].sort((a, b) => (b.status === 'lendo') - (a.status === 'lendo') || a.title.localeCompare(b.title)).map(b => [b.id, b.title]);
 const name = (type, id) => get(type, id)?.name || get(type, id)?.title || '';
+
+/* ---------- Biblioteca: avaliação do livro e consultas na internet ---------- */
+const five = [['0', '–'], ['1', '1'], ['2', '2'], ['3', '3'], ['4', '4'], ['5', '5']];
+export const RATE = [{ k: 'rating', label: 'O quanto gostei', type: 'chips', def: '0', options: five, hint: '1 é pouco, 5 é muito.' }, { k: 'diff', label: 'Dificuldade', type: 'chips', def: '0', options: five, hint: '1 é muito fácil, 5 é muito difícil.' }, { k: 'why', label: 'Por que foi difícil', type: 'multi', options: REASONS }, { k: 'diffNote', label: 'Detalhe do motivo', type: 'textarea', rows: 2 }];
+// O serviço gratuito de tradução tem limite diário de letras; aqui fica a contagem do dia.
+export const used = () => { const u = D.settings.trUsage; return u?.d === today() ? u.n : 0; };
+export const count = n => saveSettings({ trUsage: { d: today(), n: used() + n } }, true);
+async function lookup({ v, set, out }) {
+  if (!v.word) throw new Error('Escreva a palavra primeiro.');
+  const fill = (k, t) => `<button type="button" data-set="${k}" data-v="${esc(t)}">${esc(t.length > 60 ? 'Usar o significado encontrado' : t)}</button>`;
+  if (v.lang === 'pt') { const r = await define(v.word); if (!v.meaning) set('meaning', r.text); out(`<p class="hint">Fonte: ${esc(r.source)}. Confira se o sentido combina com a frase.</p>${v.meaning ? `<div class="quick">${fill('meaning', r.text)}</div>` : ''}`); return; }
+  const r = await translate(v.word, count); if (!v.meaning) set('meaning', r.text);
+  if (v.sentence && !v.sentenceTr) set('sentenceTr', (await translate(v.sentence, count)).text);
+  out(`<p class="hint">Fonte: MyMemory. Pode errar: confira com a frase.</p><div class="quick">${r.alts.map(a => fill('meaning', a)).join('')}</div>`);
+}
+
+/* ---------- Finanças ---------- */
+export const MONEY = [['out', 'Saída'], ['in', 'Entrada']];
+const MCATS = { out: ['Mercado', 'Casa', 'Contas', 'Transporte', 'Saúde', 'Estudos', 'Lazer', 'Outros'], in: ['Salário', 'Bolsa', 'Mesada', 'Extra', 'Outros'] };
+// As categorias mais usadas aparecem primeiro.
+export const moneyCats = kind => { const n = {}; for (const r of D.money) if (r.kind === kind && r.category) n[r.category] = (n[r.category] || 0) + 1; return [...new Set([...Object.keys(n).sort((a, b) => n[b] - n[a]), ...MCATS[kind]])].slice(0, 9); };
+
+/* ---------- Hábito ligado a uma área: ao concluir, o app abre a área para anotar ---------- */
+export const LINKS = [['leitura', 'Biblioteca'], ['treinos', 'Treino e dieta'], ['oratoria', 'Oratória'], ['financas', 'Finanças'], ['agua', 'Água'], ['sono', 'Sono e disposição'], ['cuidado', 'Autocuidado'], ['conhecimento', 'Conhecimento do dia']];
+const GUESS = [['leitura', /\b(ler|leitura|leituras|livro|livros)\b/], ['oratoria', /\b(oratoria|diccao|falar em publico|treinar a (fala|voz))\b/], ['treinos', /\b(exercicios?|treinos?|treinar|academia|musculacao|corrida|correr|caminhada|caminhar|cardio|jump|hyrox|luta|malhar)\b/], ['financas', /\b(financas|gastos|dinheiro|orcamento)\b/]];
+const AUTOLINK = { water: 'agua', sleep: 'sono', careM: 'cuidado', careN: 'cuidado', train: 'treinos', read: 'leitura', speech: 'oratoria' };
+export function linkOf(h) {
+  if (h.auto) return AUTOLINK[h.auto] || '';
+  if (h.kind === 'reduce' || h.link === 'nao') return '';
+  if (h.link) return h.link;
+  const n = h.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  return GUESS.find(g => g[1].test(n))?.[0] || '';
+}
 
 export const SCH = {
   habits: {
@@ -34,6 +69,7 @@ export const SCH = {
       { k: 'kind', label: 'Tipo', type: 'chips', required: true, def: 'build', options: [['build', 'Criar'], ['reduce', 'Reduzir ou abandonar']] },
       { k: 'category', label: 'Categoria', type: 'combo', required: true, options: merged(CATS, 'habits'), ph: 'Escolha ou escreva' },
       { k: 'auto', label: 'Concluir sozinho com', type: 'select', none: 'Não, eu marco', options: AUTO, show: v => v.kind === 'build' && v.freq !== 'months', hint: 'O hábito é marcado a partir do que você registrar naquela área.' },
+      { k: 'link', label: 'Ao concluir, abrir', type: 'select', none: 'Escolher pelo nome do hábito', options: [['nao', 'Não abrir nada'], ...LINKS], show: v => v.kind === 'build' && !v.auto, hint: 'Ex.: ao marcar “Ler”, o app abre a Biblioteca para você anotar.' },
       { k: 'freq', label: 'Frequência', type: 'chips', required: true, def: 'daily', options: [['daily', 'Todos os dias'], ['days', 'Dias escolhidos'], ['weekly', 'Vezes por semana'], ['months', 'A cada X meses']], check: (x, v) => (v.kind === 'reduce' && (x === 'weekly' || x === 'months') ? 'Para reduzir um hábito, use todos os dias ou dias escolhidos.' : '') },
       { k: 'every', label: 'Repetir a cada quantos meses', type: 'number', int: true, required: true, min: 1, max: 60, def: 2, show: v => v.freq === 'months' },
       { k: 'last', label: 'Última vez que fez', type: 'date', show: v => v.freq === 'months', check: notFuture, hint: 'A próxima data é contada a partir daqui. Em branco: fica pendente desde a data de início.' },
@@ -140,18 +176,57 @@ export const SCH = {
   books: {
     one: 'Livro', many: 'Livros', icon: 'book', route: 'leitura',
     fields: [
-      { k: 'title', label: 'Título', required: true }, { k: 'author', label: 'Autoria' }, { k: 'pages', label: 'Total de páginas', type: 'number', int: true, min: 1, max: 20000 }, { k: 'category', label: 'Categoria', type: 'combo', options: () => [...new Set(D.books.map(b => b.category).filter(Boolean))] },
-      { k: 'status', label: 'Situação', type: 'chips', required: true, def: 'lendo', options: BOOKST }, { k: 'startPage', label: 'Página em que você já estava', type: 'number', int: true, min: 0, max: 20000, hint: 'Só se começou antes de usar o app.' },
-      { k: 'started', label: 'Início', type: 'date', def: today, show: v => v.status !== 'quero' }, { k: 'finished', label: 'Conclusão', type: 'date', required: true, def: today, show: v => v.status === 'concluido', check: notFuture }, { k: 'left', label: 'Abandonado em', type: 'date', def: today, show: v => v.status === 'abandonado' }, notes({ label: 'Impressões' }),
+      { k: 'title', label: 'Título', required: true }, { k: 'author', label: 'Autor', hint: 'Mais de um? Separe com ponto e vírgula.' },
+      { k: 'status', label: 'Situação', type: 'chips', required: true, def: 'lendo', options: Object.entries(STATUS) },
+      { k: 'pages', label: 'Total de páginas', type: 'number', int: true, min: 0, max: 20000 }, { k: 'page', label: 'Página atual', type: 'number', int: true, min: 0, max: 20000, check: (x, v) => (x && v.pages && x > v.pages ? 'É maior que o total de páginas.' : ''), hint: 'A página informada aqui não conta como leitura de hoje. Para contar, use “Registrar leitura”.' },
+      { k: 'genre', label: 'Gênero', type: 'select', none: 'Escolher', options: [...GENRES, OTHER].map(g => [g.id, g.name]) },
+      { k: 'start', label: 'Início', type: 'date', check: notFuture, show: v => v.status !== 'quero' }, { k: 'end', label: 'Fim', type: 'date', show: v => v.status === 'lido' || v.status === 'parei', check: (x, v) => (x && v.start && x < v.start ? 'O fim vem antes do início.' : notFuture(x)), hint: 'Sem a data do fim, o livro lido entra só no ranking “Sempre”.' },
+      ...RATE.map(f => ({ ...f, show: v => v.status !== 'quero' })), notes({ label: 'Anotações' }),
     ],
-    title: r => r.title, sub: r => [r.author, lab(BOOKST, r.status)].filter(Boolean).join(' · '),
+    from: v => ({ ...v, page: v.status === 'lido' && v.pages ? v.pages : v.page || 0, pages: v.pages || 0, rating: +v.rating || 0, diff: +v.diff || 0 }),
+    title: r => r.title, sub: r => [authors(r).join(', '), STATUS[r.status], genre(r.genre)?.name].filter(Boolean).join(' · '),
   },
   readings: {
-    one: 'Sessão de leitura', many: 'Histórico de leitura', icon: 'book', route: 'leitura',
-    fields: [{ k: 'bookId', label: 'Livro', type: 'select', required: true, options: () => D.books.map(b => [b.id, b.title]) }, date(), { k: 'pages', label: 'Páginas lidas', type: 'number', int: true, min: 0, max: 5000, check: (x, v) => (!x && !v.minutes ? 'Informe páginas ou minutos.' : '') }, { k: 'minutes', label: 'Tempo de leitura', type: 'number', int: true, min: 0, max: 1440, unit: 'min' }, notes()],
-    title: r => [r.pages ? plural(r.pages, 'página', 'páginas') : '', r.minutes ? dur(r.minutes) : ''].filter(Boolean).join(' · '), sub: r => `${fRel(r.date)} · ${name('books', r.bookId)}`,
+    one: 'Leitura', many: 'Diário de leitura', icon: 'book', route: 'leitura', gender: 'a',
+    fields: [{ k: 'bookId', label: 'Livro', type: 'select', required: true, options: () => D.books.map(b => [b.id, b.title]) }, date(), { k: 'pages', label: 'Páginas lidas', type: 'number', int: true, min: 0, max: 20000 }, { k: 'minutes', label: 'Tempo de leitura', type: 'number', int: true, min: 0, max: 1440, unit: 'min' }, notes({ label: 'O que achou' })],
+    title: r => name('books', r.bookId) || 'Livro excluído', sub: r => [fRel(r.date), r.pages ? plural(r.pages, 'página', 'páginas') : '', r.minutes ? dur(r.minutes) : '', r.notes].filter(Boolean).join(' · '),
   },
-  quotes: { one: 'Frase ou reflexão', many: 'Frases e reflexões', icon: 'note', route: 'leitura', fields: [{ k: 'bookId', label: 'Livro', type: 'select', required: true, options: () => D.books.map(b => [b.id, b.title]) }, { k: 'kind', label: 'Tipo', type: 'chips', required: true, def: 'Frase', options: ['Frase', 'Reflexão'] }, { k: 'text', label: 'Texto', type: 'textarea', required: true, rows: 4 }, { k: 'page', label: 'Página', type: 'number', int: true, min: 0, max: 20000 }, date()], title: r => r.text, sub: r => `${r.kind} · ${name('books', r.bookId)}${r.page ? ', p. ' + r.page : ''}` },
+  quotes: {
+    one: 'Frase', many: 'Frases', icon: 'quote', route: 'leitura', gender: 'a',
+    fields: [
+      { k: 'text', label: 'Frase', type: 'textarea', required: true, rows: 4 }, { k: 'bookId', label: 'Livro', type: 'select', none: 'Sem livro', options: bookOpts }, { k: 'page', label: 'Página' },
+      { k: 'tag', label: 'Etiqueta', type: 'combo', options: () => [...new Set([...D.quotes.map(q => q.tag).filter(Boolean), ...TAGS])].slice(0, 10) }, { k: 'fav', type: 'toggle', label: 'Favorita', text: 'Favorita, com marca-texto' },
+      { k: 'tr', label: 'Tradução', type: 'textarea', hint: 'Só se a frase estiver em inglês.' },
+      { type: 'action', label: 'Traduzir do inglês', wait: 'Traduzindo…', run: async ({ v, set, out }) => { if (!v.text) throw new Error('Escreva a frase primeiro.'); set('tr', (await translate(v.text, count)).text); out('<p class="hint">Fonte: MyMemory. Confira: o serviço pode errar.</p>'); } },
+    ],
+    title: r => r.text, sub: r => [name('books', r.bookId), r.page && 'p. ' + r.page, r.tag].filter(Boolean).join(' · ') || 'Sem livro',
+  },
+  words: {
+    one: 'Palavra', many: 'Palavras', icon: 'word', route: 'leitura', gender: 'a',
+    fields: [
+      { k: 'lang', label: 'Idioma', type: 'chips', required: true, def: 'pt', options: [['pt', 'Português'], ['en', 'Inglês']] }, { k: 'word', label: 'Palavra', required: true }, { k: 'sentence', label: 'Frase em que apareceu', type: 'textarea' }, { k: 'bookId', label: 'Livro', type: 'select', none: 'Sem livro', options: bookOpts },
+      { type: 'action', label: 'Buscar o significado', run: lookup },
+      { k: 'meaning', label: 'Significado', type: 'textarea', hint: 'Escreva ou corrija à vontade. Sem significado, a palavra não entra nos cartões.' }, { k: 'sentenceTr', label: 'Tradução da frase', type: 'textarea', show: v => v.lang === 'en' },
+    ],
+    from: v => ({ due: today(), box: 0, ...v }),
+    title: r => r.word, sub: r => [r.meaning || 'sem significado ainda', name('books', r.bookId)].filter(Boolean).join(' · '),
+  },
+  speechDays: {
+    one: 'Dia de oratória', many: 'Treinos de oratória', icon: 'mic', route: 'oratoria',
+    fields: [date(), { k: 'n', label: 'Exercícios feitos', type: 'number', int: true, required: true, min: 1, max: 999 }],
+    title: r => plural(r.n || 0, 'exercício', 'exercícios'), sub: r => [fRel(r.date), r.done?.length ? plural(r.done.length, 'sessão da trilha', 'sessões da trilha') : ''].filter(Boolean).join(' · '),
+    check: (v, id) => (D.speechDays.some(s => s.id !== id && s.date === v.date) ? 'Este dia já tem registro de oratória.' : ''),
+  },
+  money: {
+    one: 'Lançamento', many: 'Lançamentos', icon: 'money', route: 'financas',
+    fields: [
+      { k: 'value', label: 'Valor em reais', type: 'number', required: true, min: 0.01, max: 99999999, ph: '0,00' }, { k: 'kind', label: 'Tipo', type: 'chips', required: true, def: 'out', options: MONEY },
+      { k: 'category', label: 'Categoria', type: 'combo', options: () => moneyCats('out') }, { k: 'title', label: 'Descrição', ph: 'Ex.: farmácia, bolsa de estudos' }, date({ check: null }),
+      { k: 'repeat', type: 'toggle', label: 'Fixo', text: 'Repete todo mês', hint: 'No mês seguinte, um toque lança todos os fixos.' },
+    ],
+    from: v => ({ ...v, value: Math.round(v.value * 100) / 100, day: +v.date.slice(8) }),
+    title: r => r.title || r.category || (r.kind === 'in' ? 'Entrada' : 'Saída'), sub: r => [fRel(r.date), r.title && r.category, r.repeat && 'fixo'].filter(Boolean).join(' · '),
+  },
   knowledge: { one: 'Conhecimento', many: 'Conhecimento do dia', icon: 'bulb', route: 'conhecimento', fields: [{ k: 'kind', label: 'Tipo', type: 'chips', required: true, def: 'Aprendizado', options: ['Conceito', 'Curiosidade', 'Ideia', 'Aprendizado'] }, { k: 'title', label: 'Título', required: true }, { k: 'text', label: 'Detalhes', type: 'textarea', rows: 5 }, { k: 'source', label: 'Fonte' }, date()], title: r => r.title, sub: r => `${r.kind} · ${fRel(r.date)}` },
   tasks: {
     one: 'Tarefa', many: 'Tarefas', icon: 'check', route: 'agenda',
@@ -178,7 +253,7 @@ export const SCH = {
     fields: [
       { k: 'title', label: 'Meta', required: true, ph: 'Ex.: ler com calma' }, { k: 'length', label: 'Duração', type: 'chips', required: true, def: '21', options: [['7', '7 dias'], ['21', '21 dias'], ['30', '30 dias'], ['90', '90 dias'], ['x', 'Outra']] }, { k: 'custom', label: 'Quantos dias', type: 'number', int: true, required: true, min: 1, max: 366, show: v => v.length === 'x' },
       { k: 'metric', label: 'O que conta', type: 'select', required: true, options: METRICS, def: 'habit' }, { k: 'habitId', label: 'Hábito', type: 'select', required: true, options: () => D.habits.map(h => [h.id, h.name]), show: v => v.metric === 'habit' },
-      { k: 'target', label: 'Quanto quer alcançar', type: 'number', required: true, min: 1, max: 100000, hint: 'Deixe folga: 17 de 21 dias já é um ritmo consistente.', check: (x, v) => (['habit', 'water', 'sleep', 'train', 'care', 'manual'].includes(v.metric) && x > +(v.length === 'x' ? v.custom : v.length) ? 'É mais do que os dias da meta.' : '') },
+      { k: 'target', label: 'Quanto quer alcançar', type: 'number', required: true, min: 1, max: 100000, hint: 'Deixe folga: 17 de 21 dias já é um ritmo consistente.', check: (x, v) => (['habit', 'water', 'sleep', 'train', 'speech', 'care', 'manual'].includes(v.metric) && x > +(v.length === 'x' ? v.custom : v.length) ? 'É mais do que os dias da meta.' : '') },
       { k: 'start', label: 'Início', type: 'date', required: true, def: today }, { k: 'category', label: 'Categoria', type: 'combo', options: CATS }, { k: 'reward', label: 'Recompensa simbólica', ph: 'Ex.: um banho demorado' }, notes(),
     ],
     to: r => ({ ...r, length: r.days ? ([7, 21, 30, 90].includes(r.days) ? String(r.days) : 'x') : undefined, custom: r.days }),

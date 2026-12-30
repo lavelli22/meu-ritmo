@@ -51,7 +51,7 @@ export function weekReport(ws) {
   if (slp.deviation !== null && slp.deviation > 60) tips.push(`Seus horários de sono variaram cerca de ${dur(slp.deviation)}. Tente deitar em horários mais próximos.`);
   if (s.scheduled && s.coverage !== null && s.coverage < 0.5) tips.push('Menos da metade dos hábitos previstos teve registro. Talvez acompanhar menos hábitos fique mais leve.');
   if (!tips.length && s.recorded) tips.push('A semana foi consistente. Não é preciso acrescentar nada: manter já é bastante.');
-  return { t, ws, we, s, p, rk, g, tips: tips.slice(0, 3), partial: we >= t, any: s.recorded || s.trainDays || s.waterDays || s.sleepDays || s.care || s.tasksDone };
+  return { t, ws, we, s, p, rk, g, tips: tips.slice(0, 3), partial: we >= t, any: s.recorded || s.trainDays || s.waterDays || s.sleepDays || s.care || s.tasksDone || s.readDays || s.speechDays };
 }
 function weekly() {
   const t = today(), ws = S.week || (C.dow(t) === 0 ? C.weekStart(t) : C.addDays(C.weekStart(t), -7)), r = weekReport(ws), { s, p, rk } = r;
@@ -63,6 +63,8 @@ function weekly() {
   ${card('Mais consistentes', hab(rk.consistent, 'Sem registros suficientes nesta semana.'))}${card('Precisam de atenção', hab(rk.attention, 'Nenhum hábito registrado ficou abaixo de 60%.') + (rk.noData.length ? `<p class="hint">Sem dados: ${rk.noData.map(x => esc(x.h.name)).join(', ')}.</p>` : ''))}
   ${card('Hidratação', `${bars(days.map(d => ({ label: DOW3[C.dow(d)], tip: fShort(d), value: C.on(D, 'water', d).length ? C.waterTotal(D, d) : null })), { goal: r.g, fmt: fmtW, title: 'Água por dia' })}<p class="sub">Média ${s.water === null ? 'sem dados' : fmtW(s.water)} · ${esc(cmp(s.water, p.water, s.waterDays, p.waterDays, fmtW))}</p>`)}
   ${card('Sono', `${bars(days.map(d => ({ label: DOW3[C.dow(d)], tip: fShort(d), value: d > t ? null : C.sleepOn(D, d) })), { fmt: dur, title: 'Horas de sono' })}<p class="sub">Média ${dur(s.sleep)} · ${esc(cmp(s.sleep, p.sleep, s.sleepDays, p.sleepDays, dur))}</p>`)}
+  ${s.readDays || p.readDays ? card('Leitura', `<div class="stats">${stat(num(s.pages), s.pages === 1 ? 'página' : 'páginas')}${stat(num(s.readDays), s.readDays === 1 ? 'dia de leitura' : 'dias de leitura')}</div><p class="sub">Semana anterior: ${plural(p.pages, 'página', 'páginas')}</p>`) : ''}
+  ${s.speechDays || p.speechDays ? card('Oratória', `<p>${plural(s.speechDays, 'dia de treino', 'dias de treino')}. Semana anterior: ${num(p.speechDays)}.</p>`) : ''}
   ${s.trainDays || p.trainDays ? card('Treino', `${fitStats(fitSummary(ws, r.we))}<p class="sub">Semana anterior: ${plural(p.trainDays, 'treino', 'treinos')}</p>`) : ''}
   ${card('Cuidado', `<div class="stats">${stat(num(s.routinesM), s.routinesM === 1 ? 'manhã completa' : 'manhãs completas')}${stat(num(s.routinesN), s.routinesN === 1 ? 'noite completa' : 'noites completas')}</div><p class="sub">${plural(s.care, 'dia com algum autocuidado', 'dias com algum autocuidado')} · ${plural(s.hair, 'cuidado capilar', 'cuidados capilares')} · ${plural(s.tasksDone, 'tarefa concluída', 'tarefas concluídas')}</p>`)}
   ${r.tips.length ? card('Pequenas sugestões', `<ul class="tips">${r.tips.map(x => `<li>${esc(x)}</li>`).join('')}</ul><p class="hint">Baseadas só nos seus registros desta semana.</p>`) : ''}${btn('Compartilhar resumo', 'shareweek:' + ws, 'ghost wide')}` : empty('Sem registros nesta semana. Isso não conta como falha.')}`;
@@ -72,7 +74,7 @@ function weekly() {
 const cycle = () => get('cycles', S.cycle) || recent('cycles')[0];
 const METR = [
   ['Água por dia', s => s.water, s => s.waterDays, fmtW2], ['Sono', s => s.sleep, s => s.sleepDays, dur], ['Disposição (1 a 5)', s => s.mood, s => s.moodDays, v => num(v, 1)],
-  ['Dias de treino', s => s.trainDays, s => s.trainDays, num, 1], ['Dias com autocuidado', s => s.care, s => s.care, num, 1], ['Cuidados capilares', s => s.hair, s => s.hair, num, 1],
+  ['Dias de treino', s => s.trainDays, s => s.trainDays, num, 1], ['Páginas lidas', s => s.pages, s => s.readDays, num, 1], ['Dias de oratória', s => s.speechDays, s => s.speechDays, num, 1], ['Dias com autocuidado', s => s.care, s => s.care, num, 1], ['Cuidados capilares', s => s.hair, s => s.hair, num, 1],
   ['Aprendizados', s => s.knowledge, s => s.knowledge, num, 1], ['Tarefas concluídas', s => s.tasksDone, s => s.tasksDone, num, 1], ['Consistência', s => s.rate, s => s.habitDays, pct],
 ];
 function fmtW2(v) { return fmtW(v); }

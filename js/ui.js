@@ -29,6 +29,9 @@ const P = {
   leaf: '<path d="M5 19C4 10 9 4.500 20 4c.5 11-5 16-12 14M5 20c1-5 4-8 8-10"/>', scale: '<path d="M12 4v16M7 20h10M4.500 7h15M4.500 7 2 13h5L4.500 7ZM19.500 7 17 13h5l-2.500-6Z"/>',
   journey: '<circle cx="5.500" cy="18.500" r="2"/><circle cx="18.500" cy="5.500" r="2"/><path d="M7.500 18.500H16a3.300 3.300 0 0 0 0-6.500H8a3.300 3.300 0 0 1 0-6.500h8.500"/>',
   cycle: '<path d="M19.500 12a7.500 7.500 0 1 1-2.600-5.700M17.500 3v3.800h-3.800"/><circle cx="12" cy="12" r="1.500"/>',
+  quote: '<path d="M4 6h16v11h-8l-4 3.500V17H4zM8 10h8M8 13h5"/>', word: '<path d="M4 18 8.500 6 13 18M5.500 14h6M20 11v7"/><circle cx="17.500" cy="14.500" r="2.800"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3M9 21h6"/>',
+  money: '<rect x="3" y="6" width="18" height="12.500" rx="3"/><path d="M3 10h18M7 15h3"/>', minus: '<path d="M5 12h14"/>', dice: '<rect x="4.500" y="4.500" width="15" height="15" rx="3"/><path d="M9 9h.01M15 15h.01M15 9h.01M9 15h.01" stroke-width="2.500"/>',
   edit: '<path d="M4 20h4L19.500 8.500l-4-4L4 16v4Z"/>', dots: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/>', share: '<path d="M12 15V3.500M8 7l4-4 4 4M6 11H4.500v9.500h15V11H18"/>',
   note: '<path d="M5 3.500h14v12L14 20.500H5v-17ZM14 20.500v-5h5M8.500 8h7M8.500 12h4"/>', mood: '<circle cx="12" cy="12" r="8.500"/><path d="M8.500 14c1.800 2.300 5.200 2.300 7 0M9 9.500h.01M15 9.500h.01"/>',
 };
@@ -118,14 +121,14 @@ export function form({ title, fields, values = {}, onSave, onDelete, saveLabel =
   for (const f of fields) if (v0[f.k] === undefined && f.def !== undefined) v0[f.k] = typeof f.def === 'function' ? f.def() : f.def;
   const photos = {}, added = [];
   let saved = false;
-  const d = sheet(title, `<form novalidate>${intro}${fields.map((f, i) => (f.type === 'head' ? `<h3>${esc(f.label)}</h3>${f.hint ? `<p class="hint">${esc(f.hint)}</p>` : ''}` : `<div class="fld" data-f="${i}">${f.type === 'toggle' ? '' : `<label ${['chips', 'days', 'multi', 'times', 'photos'].includes(f.type) ? '' : `for="f${i}"`}>${esc(f.label)}${f.required ? '' : ' <em>opcional</em>'}</label>`}${control(f, v0[f.k], i)}${f.hint ? `<p class="hint">${esc(f.hint)}</p>` : ''}<p class="err" hidden></p></div>`)).join('')}
+  const d = sheet(title, `<form novalidate>${intro}${fields.map((f, i) => (f.type === 'action' ? `<div class="fld" data-f="${i}"><button type="button" class="btn ghost" data-act="${i}">${esc(f.label)}</button><div class="found" aria-live="polite"></div></div>` : f.type === 'head' ? `<h3>${esc(f.label)}</h3>${f.hint ? `<p class="hint">${esc(f.hint)}</p>` : ''}` : `<div class="fld" data-f="${i}">${f.type === 'toggle' ? '' : `<label ${['chips', 'days', 'multi', 'times', 'photos'].includes(f.type) ? '' : `for="f${i}"`}>${esc(f.label)}${f.required ? '' : ' <em>opcional</em>'}</label>`}${control(f, v0[f.k], i)}${f.hint ? `<p class="hint">${esc(f.hint)}</p>` : ''}<p class="err" hidden></p></div>`)).join('')}
     <div class="formbar">${onDelete ? '<button type="button" class="btn danger ghost" data-del>Excluir</button>' : ''}<button class="btn" type="submit">${esc(saveLabel)}</button></div></form>`,
   { onClose: () => { if (!saved) dropPhotos(added).catch(() => {}); } });
   const F = $('form', d);
   const read = () => {
     const out = {};
     for (const f of fields) {
-      if (f.type === 'head') continue;
+      if (f.type === 'head' || f.type === 'action') continue;
       const el = F.elements[f.k];
       out[f.k] = f.type === 'number' ? parseNum(el.value) : f.type === 'toggle' ? el.checked
         : f.type === 'days' ? $$(`input[name="${f.k}"]:checked`, F).map(x => +x.value)
@@ -156,16 +159,24 @@ export function form({ title, fields, values = {}, onSave, onDelete, saveLabel =
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.addtime) $(`[data-times="${b.dataset.addtime}"]`, F).insertAdjacentHTML('beforeend', timeRow(''));
     if ('deltime' in b.dataset) b.parentElement.remove();
+    if (b.dataset.set) { F.elements[b.dataset.set].value = b.dataset.v; sync(); }
+    if (b.dataset.act) act(fields[b.dataset.act], b);
     if (b.dataset.fill) { $('#' + b.dataset.fill, F).value = b.textContent; sync(); }
     if (b.dataset.unphoto) for (const k in photos) { photos[k] = photos[k].filter(x => x !== b.dataset.unphoto); drawPhotos(k); }
   });
+  // Botão que consulta algo e preenche outros campos (tradução, dicionário).
+  const act = async (f, b) => {
+    const box = b.nextElementSibling; b.disabled = true; b.textContent = f.wait || 'Buscando…'; box.innerHTML = '';
+    try { await f.run({ v: read(), set: (k, x) => { if (d.isConnected) F.elements[k].value = x; }, out: h => { box.innerHTML = h; } }); } catch (x) { box.innerHTML = `<p class="err">${esc(x.message)}</p>`; }
+    b.disabled = false; b.textContent = f.label;
+  };
   let busy = false;
   F.addEventListener('submit', async e => {
     e.preventDefault();
     if (busy) return;
     const v = read(); let bad = null;
     fields.forEach((f, i) => {
-      if (f.type === 'head') return;
+      if (f.type === 'head' || f.type === 'action') return;
       const box = $(`[data-f="${i}"]`, F), err = $('.err', box), hid = f.show && !f.show(v);
       let m = '';
       if (hid) v[f.k] = null;

@@ -39,7 +39,7 @@ function groupBy(list, key) {
 }
 export function buildIndex(D) {
   const byDate = {};
-  for (const t of ['water', 'sleep', 'mood', 'exercises', 'readings', 'knowledge', 'measures', 'medLogs', 'careLogs', 'goalLogs', 'periodDays', 'fitDays', 'liftLogs', 'mealLogs']) byDate[t] = groupBy(D[t], r => r.date);
+  for (const t of ['water', 'sleep', 'mood', 'exercises', 'readings', 'knowledge', 'measures', 'medLogs', 'careLogs', 'goalLogs', 'periodDays', 'fitDays', 'liftLogs', 'mealLogs', 'speechDays']) byDate[t] = groupBy(D[t], r => r.date);
   return {
     byDate,
     habitLog: new Map((D.habitLogs || []).map(l => [l.habitId + '|' + l.date, l])),
@@ -52,6 +52,9 @@ export const on = (D, type, date) => idx(D).byDate[type].get(date) || EMPTY;
 
 /* ---------- Treino ---------- */
 export const trained = (D, date) => on(D, 'fitDays', date).some(r => (r.mod || []).some(m => m !== 'Descanso')) || on(D, 'exercises', date).length > 0;
+
+/* ---------- Oratória ---------- */
+export const spoke = (D, date) => on(D, 'speechDays', date).some(r => r.n > 0);
 
 /* ---------- Hidratação ---------- */
 export const waterTotal = (D, date) => sum(on(D, 'water', date).map(r => r.ml));
@@ -166,7 +169,27 @@ export function medLow(D, med, today) {
 
 /* ---------- Leitura ---------- */
 export const readingSum = (D, date) => { const r = on(D, 'readings', date); return { n: r.length, pages: sum(r.map(x => +x.pages || 0)), minutes: sum(r.map(x => +x.minutes || 0)) }; };
-export const bookPage = (D, book) => Math.min(book.pages || Infinity, (+book.startPage || 0) + sum((D.readings || []).filter(r => r.bookId === book.id).map(r => +r.pages || 0)));
+
+/* ---------- Finanças ---------- */
+// As contas são feitas em centavos, para 0,10 + 0,20 dar 0,30. month = AAAA-MM; carry soma o que sobrou (ou faltou) nos meses anteriores.
+const cents = l => sum(l.map(r => Math.round((+r.value || 0) * 100)));
+export function moneyMonth(D, month, carry = true) {
+  const rows = (D.money || []).filter(r => r.date.slice(0, 7) === month), of = (l, k) => cents(l.filter(r => r.kind === k));
+  const past = (D.money || []).filter(r => r.date.slice(0, 7) < month), before = of(past, 'in') - of(past, 'out');
+  const i = of(rows, 'in'), o = of(rows, 'out'), cats = new Map();
+  for (const r of rows) if (r.kind === 'out') cats.set(r.category || 'Outros', (cats.get(r.category || 'Outros') || 0) + cents([r]));
+  return { rows, in: i / 100, out: o / 100, before: before / 100, left: (i - o + (carry ? before : 0)) / 100, cats: [...cats].map(([name, v]) => ({ name, value: v / 100 })).sort((a, b) => b.value - a.value) };
+}
+// Lançamentos marcados para repetir que ainda não foram copiados para este mês.
+export function moneyFixed(D, month) {
+  const last = new Map(), has = new Set();
+  for (const r of D.money || []) {
+    const root = r.root || r.id, m = r.date.slice(0, 7);
+    if (m === month) has.add(root); else if (m < month && (!last.has(root) || r.date > last.get(root).date)) last.set(root, r);
+  }
+  const end = +monthEnd(month + '-01').slice(8);
+  return [...last].filter(([root, r]) => r.repeat && !has.has(root)).map(([root, r]) => ({ kind: r.kind, value: r.value, category: r.category, title: r.title, notes: r.notes, repeat: true, root, day: r.day || +r.date.slice(8), date: `${month}-${pad(Math.min(r.day || +r.date.slice(8), end))}` }));
+}
 
 /* ---------- Hábitos ---------- */
 export const habitActive = (h, date) => date >= h.start && !(h.end && date > h.end);
@@ -205,6 +228,8 @@ export function habitDay(D, h, date) {
 function autoValue(D, h, date) {
   if (h.auto === 'water') { const t = waterTotal(D, date); return t ? { value: t, target: waterGoal(D, date) || t } : null; }
   if (h.auto === 'train') return trained(D, date) ? { value: 1, target: 1 } : null;
+  if (h.auto === 'read') return on(D, 'readings', date).length ? { value: 1, target: 1 } : null;
+  if (h.auto === 'speech') return spoke(D, date) ? { value: 1, target: 1 } : null;
   if (h.auto === 'sleep') return on(D, 'sleep', date).length ? { value: 1, target: 1 } : null;
   if (h.auto === 'careM' || h.auto === 'careN') { const c = careRoutine(D, h.auto === 'careM' ? 'manha' : 'noite', date); return c.done ? { value: c.done, target: c.total } : null; }
   return null;
@@ -345,13 +370,13 @@ export function summary(D, from, to, today) {
     sleep: s.avg, sleepDays: s.days, sleepDeviation: s.deviation,
     mood: avg(mood), moodDays: mood.length,
     exercises: ex.length, exerciseMinutes: sum(ex.map(e => +e.minutes || 0)), exerciseDays: new Set(ex.map(e => e.date)).size,
-    trainDays: days.filter(d => trained(D, d)).length,
+    trainDays: days.filter(d => trained(D, d)).length, speechDays: days.filter(d => spoke(D, d)).length,
     care: careDays(D, from, end),
     routinesM: days.filter(d => careRoutine(D, 'manha', d).state === 'done').length,
     routinesN: days.filter(d => careRoutine(D, 'noite', d).state === 'done').length,
     hair: (D.hairPlan || []).filter(h => h.done && inR(h.date)).length + (D.hairEvents || []).filter(h => inR(h.date)).length,
     pages: sum(rd.map(r => +r.pages || 0)), readMinutes: sum(rd.map(r => +r.minutes || 0)), readDays: new Set(rd.map(r => r.date)).size,
-    books: (D.books || []).filter(b => b.status === 'concluido' && inR(b.finished)).length,
+    books: (D.books || []).filter(b => b.status === 'lido' && inR(b.end)).length,
     knowledge: days.flatMap(d => on(D, 'knowledge', d)).length,
     tasksDone: (D.tasks || []).filter(t => t.done && inR(t.doneAt)).length, tasksPlanned: tasks.length,
     rate: p.rate, recorded: p.recorded, scheduled: p.scheduled, habitDays: p.days, coverage: p.coverage,
@@ -368,6 +393,7 @@ export function goalProgress(D, g, today) {
       case 'habit': return habit && habitDay(D, habit, d).state === 'done' ? 1 : 0;
       case 'water': { const w = waterGoal(D, d); return w && waterTotal(D, d) >= w ? 1 : 0; }
       case 'train': return trained(D, d) ? 1 : 0;
+      case 'speech': return spoke(D, d) ? 1 : 0;
       case 'sleep': return on(D, 'sleep', d).length ? 1 : 0;
       case 'exercise': return on(D, 'exercises', d).length;
       case 'pages': return readingSum(D, d).pages;
@@ -406,8 +432,8 @@ export function incorporated(D, from, to, today) {
 
 /* ---------- Conquistas (simbólicas e com teto, para não estimular excesso) ---------- */
 export function achievements(D, today) {
-  const dated = ['water', 'sleep', 'mood', 'knowledge', 'careLogs', 'medLogs', 'habitLogs', 'fitDays'];
-  const area = { fitDays: 'c', water: 'a', sleep: 'b', mood: 'b', exercises: 'c', readings: 'd', knowledge: 'd', careLogs: 'e', medLogs: 'f' };
+  const dated = ['water', 'sleep', 'mood', 'knowledge', 'careLogs', 'medLogs', 'habitLogs', 'fitDays', 'readings', 'speechDays'];
+  const area = { fitDays: 'c', water: 'a', sleep: 'b', mood: 'b', exercises: 'c', readings: 'd', knowledge: 'd', speechDays: 'd', careLogs: 'e', medLogs: 'f' };
   const days = new Set(), weekAreas = new Map();
   for (const t of dated) for (const r of D[t] || []) {
     if (r.date > today) continue;
