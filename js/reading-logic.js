@@ -1,13 +1,13 @@
 // Regras da Biblioteca, sem tela e sem banco: ranking, sequência, cartões de palavras e conferência de backup.
 export const GENRES = [
   ['romance', 'Romance', '#8a3550', 'fiction'], ['conto', 'Conto e crônica', '#9a4a2f', 'short stories'],
-  ['biografia', 'Biografia e memórias', '#7a5a22', 'biography'], ['ciencia', 'Ciência', '#1f6b7a', 'science'],
+  ['ciencia', 'Ciência', '#1f6b7a', 'science'],
   ['mitologia', 'Mitologia', '#6d5140', 'mythology'], ['filosofia', 'Filosofia', '#4b5568', 'philosophy'], ['psicologia', 'Psicologia', '#2f7361', 'psychology'],
   ['fantasia', 'Fantasia', '#3f6b35', 'fantasy fiction'], ['ficcao', 'Ficção científica', '#3557a0', 'science fiction'], ['policial', 'Policial e suspense', '#33475b', 'detective and mystery stories'],
   ['terror', 'Terror', '#503246', 'horror'], ['infantojuvenil', 'Infantojuvenil', '#8f3f7a', 'juvenile fiction'],
 ].map(([id, name, color, subject]) => ({ id, name, color, subject }));
 // Gêneros que saíram das opções. Livros que já usavam um deles continuam com o nome e a cor.
-export const RETIRED = [['poesia', 'Poesia', '#6b4a94'], ['teatro', 'Teatro', '#a03c3c'], ['historia', 'História', '#6d5140'], ['quadrinhos', 'Quadrinhos', '#a8431f']].map(([id, name, color]) => ({ id, name, color, subject: '' }));
+export const RETIRED = [['biografia', 'Biografia e memórias', '#7a5a22'], ['poesia', 'Poesia', '#6b4a94'], ['teatro', 'Teatro', '#a03c3c'], ['historia', 'História', '#6d5140'], ['quadrinhos', 'Quadrinhos', '#a8431f']].map(([id, name, color]) => ({ id, name, color, subject: '' }));
 export const OTHER = { id: 'outro', name: 'Outro', color: '#5c5c68' };
 export const genre = id => GENRES.find(g => g.id === id) || RETIRED.find(g => g.id === id) || (id === 'outro' ? OTHER : null);
 export const REASONS = ['Vocabulário', 'Tema', 'Tamanho', 'Estilo'];
@@ -86,7 +86,7 @@ export function recallOrder(quotes, now) {
 }
 
 // ---------- Gênero sugerido a partir dos assuntos da busca ----------
-const GUESS = [['mitologia', /mytholog|mitolog|folklore|norse/], ['ficcao', /science fiction|ficcao cientifica|dystopia|distopia/], ['fantasia', /fantasy|fantasia|wizards|magic\b/], ['terror', /horror|ghost stories|terror/], ['policial', /detective|mystery|thriller|crime|suspense|policial/], ['conto', /short stories|contos|cronicas/], ['biografia', /biograph|biografia|autobiograph|memoirs|diaries/], ['infantojuvenil', /juvenile|children|infantil|young adult/], ['filosofia', /philosophy|filosofia/], ['psicologia', /psycholog|psicologia/], ['romance', /fiction|ficcao|romance|novel/], ['ciencia', /science|ciencia|biology|physics|medicine|evolution/]];
+const GUESS = [['mitologia', /mytholog|mitolog|folklore|norse/], ['ficcao', /science fiction|ficcao cientifica|dystopia|distopia/], ['fantasia', /fantasy|fantasia|wizards|magic\b/], ['terror', /horror|ghost stories|terror/], ['policial', /detective|mystery|thriller|crime|suspense|policial/], ['conto', /short stories|contos|cronicas/], ['infantojuvenil', /juvenile|children|infantil|young adult/], ['filosofia', /philosophy|filosofia/], ['psicologia', /psycholog|psicologia/], ['romance', /fiction|ficcao|romance|novel/], ['ciencia', /science|ciencia|biology|physics|medicine|evolution/]];
 export function guessGenre(subjects) {
   const s = (subjects || []).slice(0, 12).map(fold); let best = '', top = 0;
   for (const [id, re] of GUESS) { const n = s.filter(x => re.test(x)).length; if (n > top) { top = n; best = id; } } return best;
