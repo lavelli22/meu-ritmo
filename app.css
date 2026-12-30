@@ -203,3 +203,6 @@ summary span{display:grid;gap:1px;color:var(--ink)}summary span b{font-size:15px
 #takes,#spt,#spm{display:grid;gap:10px}#spt:empty,#spm:empty{display:none}audio{width:100%}.btn.on{box-shadow:inset 0 0 0 2px var(--miss);color:var(--miss)}
 .card a,#main a{color:var(--acc)}
 .row .bk b,.row .cover b{color:var(--ink)}.row .cover b{color:#fff}.row .stars{color:var(--acc)}.pair button{text-align:left}
+/* Lista pronta de livros */
+.picks{display:flex;gap:6px;flex:none}.pick{min-height:44px;min-width:46px;padding:6px 11px;border-radius:12px;background:var(--soft);font-size:14px;font-weight:600}.pick[aria-pressed=true]{background:var(--acc);color:var(--on)}
+.pickbar{position:sticky;bottom:calc(68px + env(safe-area-inset-bottom));z-index:3}.pickbar .btn{box-shadow:0 4px 18px #0003}.pickbar .btn:disabled{opacity:1;background:var(--soft);color:var(--mut)}

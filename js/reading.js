@@ -2,9 +2,10 @@
 import * as C from './calc.js';
 import * as L from './reading-logic.js';
 import { findBooks, translate, DAILY } from './reading-api.js';
+import { LIST, BOOKS } from './reading-list.js';
 import { D, get, save, saveAll, saveMany, saveSettings, remove } from './db.js';
 import { SCH, edit, RATE, count, used } from './schemas.js';
-import { $, esc, icon, today, num, dur, fDate, fShort, fRel, plural, DOW, toast, fail, sheet, ask, form, bars, meter } from './ui.js';
+import { $, $$, esc, icon, today, num, dur, fDate, fShort, fRel, plural, DOW, toast, fail, sheet, ask, form, bars, meter } from './ui.js';
 import { S, page, card, seg, segv, filterChips, add, empty, btn, stat, listOf, recent, render, go, markLinked } from './app.js';
 
 /* ================= DADOS E PEDAÇOS ================= */
@@ -53,6 +54,7 @@ function agora() {
   ${D.readings.length ? card('Diário de leitura', list(recent('readings').slice(0, 4).map(r => logRow(r))) + (D.readings.length > 4 ? '<button class="link" data-a="go:lista/readings">Ver tudo</button>' : '')) : ''}
   ${q ? card('Para relembrar', `<p class="q"><mark>${esc(q.text)}</mark></p>${q.tr ? `<p class="tr">${esc(q.tr)}</p>` : ''}<small>${esc(where(q))}</small>`, D.quotes.length > 1 ? '<button class="link" data-a="recall">Outras</button>' : '') : ''}
   ${D.words.length || D.books.length ? card('', `<div class="pair"><button data-a="${due ? 'review' : 'seg:ler~palavras'}">${icon('word')}<b>${num(due)}</b><span>${due === 1 ? 'palavra para revisar' : 'palavras para revisar'}</span></button><button data-a="genres">${icon('dice')}<b>${ch.filter(x => x.count).length} de ${ch.length}</b><span>gêneros explorados</span></button></div>`) : ''}
+  ${btn('Marcar fantasias românticas que já li', 'go:fantasia', 'ghost wide')}
   <button class="link" data-a="oldbooks">Trazer dados do app Biblioteca</button>`;
 }
 
@@ -62,10 +64,10 @@ function spine(b) { // largura pelo número de páginas, altura variada para par
   return `<button class="spine" data-a="go:livro/${esc(b.id)}" style="width:${w}px;height:${140 + n * 9}px;background:${color(b)}" aria-label="${esc(b.title)}"><span>${esc(b.title)}</span></button>`;
 }
 function estante() {
-  if (!D.books.length) return empty('Nenhum livro ainda. Busque pela internet ou preencha à mão.', btn('Adicionar livro', 'addbook'));
+  if (!D.books.length) return empty('Nenhum livro ainda. Busque pela internet ou preencha à mão.', `<div class="row2">${btn('Adicionar livro', 'addbook')}${btn('Lista pronta', 'go:fantasia', 'ghost')}</div>`);
   const q = query('shelf'), l = D.books.filter(b => !q || L.fold([b.title, b.author, L.genre(b.genre)?.name].join(' ')).includes(q)), of = s => l.filter(b => b.status === s), mode = segv('shelf', 'lombadas');
   const read = of('lido').sort((a, b) => (b.end || '').localeCompare(a.end || '') || byTitle(a, b)), sec = (t, rows, end) => (rows.length ? card(`${t} (${rows.length})`, list(rows.map(b => bookRow(b, end?.(b))))) : '');
-  return `${D.books.length > 4 ? find('shelf', 'Título, autor ou gênero') : ''}${btn('Adicionar livro', 'addbook', 'wide')}${l.length ? '' : empty('Nada encontrado na sua estante.')}
+  return `${D.books.length > 4 ? find('shelf', 'Título, autor ou gênero') : ''}<div class="row2">${btn('Adicionar livro', 'addbook')}${btn('Lista pronta', 'go:fantasia', 'ghost')}</div>${l.length ? '' : empty('Nada encontrado na sua estante.')}
   ${sec('Lendo', of('lendo'), b => (b.pages ? `<b class="end">${L.percent(b)}%</b>` : ''))}
   ${read.length ? card(`Lidos (${read.length})`, `${seg('shelf', [['lombadas', 'Lombadas'], ['lista', 'Lista']])}${mode === 'lombadas' ? `<div class="shelf">${read.map(spine).join('')}</div>` : list(read.map(b => bookRow(b, marks(b))))}`) : ''}
   ${sec('Quero ler', of('quero').sort(byTitle))}${sec('Parei', of('parei').sort(byTitle))}`;
@@ -193,6 +195,48 @@ function addBook(genre = '') {
   });
 }
 
+/* ================= LISTA PRONTA DE FANTASIA ROMÂNTICA ================= */
+// A pessoa marca o que já leu e tudo entra de uma vez. Só o que foi marcado vai para a estante.
+const picks = new Map();
+const plainTitle = s => L.fold(String(s).replace(/\(.*?\)/g, ' ')).replace(/[^a-z0-9]+/g, ' ').trim();
+const shelfTitles = () => new Map(D.books.map(b => [plainTitle(b.title), b]));
+const onShelf = (b, m) => [b.title, ...b.alt].map(t => m.get(plainTitle(t))).find(Boolean);
+const freeList = () => { const m = shelfTitles(); return BOOKS.map((b, i) => [b, i]).filter(([b]) => !onShelf(b, m)); };
+const pickLabel = () => { const v = [...picks.values()], r = v.filter(x => x === 'lido').length, q = v.length - r; return v.length ? `Adicionar ${[r && plural(r, 'lido', 'lidos'), q && `${num(q)} para ler`].filter(Boolean).join(' e ')}` : 'Marque os livros da lista'; };
+const pickBtn = (i, v, label, full) => `<button class="pick" data-a="pick:${i}~${v}" aria-pressed="${picks.get(i) === v}" aria-label="${full}: ${esc(BOOKS[i].title)}">${label}</button>`;
+function pickRow(b, i, m) {
+  const x = onShelf(b, m), who = LIST.groups[b.group][1] ? '' : `<span>${esc(b.author)}</span>`;
+  return x ? `<li class="row"><button class="grow" data-a="go:livro/${esc(x.id)}"><b>${esc(b.title)}</b>${who}<span>Na estante: ${L.STATUS[x.status].toLowerCase()}</span></button></li>`
+    : `<li class="row"><div class="grow"><b>${esc(b.title)}</b>${who}</div><div class="picks">${pickBtn(i, 'lido', 'Li', 'Já li')}${pickBtn(i, 'quero', 'Quero', 'Quero ler')}</div></li>`;
+}
+function fantasia() {
+  const m = shelfTitles(), free = new Set(freeList().map(f => f[1])), q = query('list');
+  for (const i of [...picks.keys()]) if (!free.has(i)) picks.delete(i);
+  const groups = LIST.groups.map(([name, author], g) => {
+    const rows = BOOKS.map((b, i) => [b, i]).filter(([b]) => b.group === g && (!q || L.fold(`${b.title} ${b.alt.join(' ')} ${b.author} ${name}`).includes(q))); if (!rows.length) return '';
+    return card(name, `${author ? `<p class="sub">${esc(author)}</p>` : ''}${list(rows.map(([b, i]) => pickRow(b, i, m)))}`, author && !q && rows.some(([, i]) => free.has(i)) ? `<button class="link" data-a="pickgroup:${g}" aria-label="Li todos de ${esc(name)}">Li todos</button>` : '');
+  }).join('');
+  return page('Fantasia romântica', `${num(BOOKS.length)} livros para marcar`, `${card('', `<p>Toque em <b>Li</b> ou <b>Quero</b>. O que ficar sem marca não entra na estante.</p>${free.size ? '' : '<p><b>Todos os livros desta lista já estão na sua estante.</b></p>'}<p class="hint">${esc(LIST.source)}, em ${fDate(LIST.date)}. Não é o ranking da Amazon.</p>`)}
+  ${find('list', 'Título, autor ou série')}${groups || empty('Não está nesta lista.', btn('Adicionar livro', 'addbook'))}${free.size ? `<div class="pickbar"><button class="btn wide" data-a="pickadd" ${picks.size ? '' : 'disabled'}>${pickLabel()}</button></div>` : ''}`, 'leitura');
+}
+// Atualiza só os botões, sem redesenhar a lista inteira a cada toque.
+function pickShow() {
+  $$('.pick').forEach(b => { const [n, s] = b.dataset.a.slice(5).split('~'); b.setAttribute('aria-pressed', picks.get(+n) === s); });
+  const b = $('[data-a=pickadd]'); if (b) { b.disabled = !picks.size; b.textContent = pickLabel(); }
+}
+function pick(i, v) { i = +i; if (picks.get(i) === v) picks.delete(i); else picks.set(i, v); pickShow(); }
+function pickGroup(g) {
+  const l = freeList().filter(([b]) => b.group === +g).map(f => f[1]), all = l.every(i => picks.get(i) === 'lido');
+  l.forEach(i => (all ? picks.delete(i) : picks.set(i, 'lido'))); pickShow();
+}
+async function pickAdd() {
+  const rows = freeList().filter(([, i]) => picks.has(i)).map(([b, i]) => ({ title: b.title, author: b.author, genre: 'fantasia', status: picks.get(i), pages: 0, page: 0, start: null, end: null, rating: 0, diff: 0, cover: 0, notes: null }));
+  if (!rows.length) return;
+  const before = new Map(picks), saved = await saveMany('books', rows, true); picks.clear(); S.q.list = '';
+  S.seg.ler = 'estante'; go('leitura');
+  toast(`${plural(saved.length, 'livro adicionado', 'livros adicionados')} à estante`, 'Desfazer', async () => { try { for (const r of saved) await remove('books', r.id); before.forEach((v, k) => picks.set(k, v)); go('fantasia'); } catch (e) { fail(e); } }, 7000);
+}
+
 /* ================= CARTÕES E FRASES PARA RELEMBRAR ================= */
 function review() {
   const t = today(), due = L.dueWords(D.words, t), practice = !due.length, queue = (practice ? D.words.filter(w => w.meaning).sort(() => Math.random() - 0.5) : due).slice(0, 30).map(w => w.id);
@@ -268,10 +312,11 @@ export const readArea = () => { const b = reading()[0]; return b ? `${b.title}${
 export const readShort = d => { const n = C.readingSum(D, d); return n.pages ? plural(n.pages, 'página', 'páginas') : n.n ? 'leitura registrada' : reading().length ? 'registrar leitura' : 'adicionar livro'; };
 export const openReading = d => { S.seg.ler = 'agora'; go('leitura'); if (D.books.length) logReading('', d); else toast('Adicione o livro que está lendo.', null, null, 4000); };
 
-export const READ_SCREENS = { leitura, livro };
+export const READ_SCREENS = { leitura, livro, fantasia };
 export const READ_EDITORS = { readings: editReading };
 export const READ_ACTIONS = {
   read: (id, d) => logReading(id, d || today()), addbook: () => addBook(), rate: id => rate(id), review, recall, oldbooks: oldBooks,
+  pick, pickgroup: pickGroup, pickadd: pickAdd,
   shelf: () => { S.seg.ler = 'estante'; go('leitura'); }, genres: () => { S.seg.ler = 'ranking'; S.seg.rank = 'generos'; render(); scrollTo(0, 0); },
   startbook: async id => { const b = get('books', id); await save('books', { ...b, status: 'lendo', start: b.start || today(), end: null }); toast('Boa leitura!'); },
   finish: async id => {
