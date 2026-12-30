@@ -28,6 +28,7 @@ const P = {
   medal: '<circle cx="12" cy="15" r="5.500"/><path d="M8.500 10.500 5.500 3h4L12 8l2.500-5h4l-3 7.500"/>', spark: '<path d="M12 3v5M12 16v5M3 12h5M16 12h5"/>',
   leaf: '<path d="M5 19C4 10 9 4.500 20 4c.5 11-5 16-12 14M5 20c1-5 4-8 8-10"/>', scale: '<path d="M12 4v16M7 20h10M4.500 7h15M4.500 7 2 13h5L4.500 7ZM19.500 7 17 13h5l-2.500-6Z"/>',
   journey: '<circle cx="5.500" cy="18.500" r="2"/><circle cx="18.500" cy="5.500" r="2"/><path d="M7.500 18.500H16a3.300 3.300 0 0 0 0-6.500H8a3.300 3.300 0 0 1 0-6.500h8.500"/>',
+  cycle: '<path d="M19.500 12a7.500 7.500 0 1 1-2.600-5.700M17.500 3v3.800h-3.800"/><circle cx="12" cy="12" r="1.500"/>',
   edit: '<path d="M4 20h4L19.500 8.500l-4-4L4 16v4Z"/>', dots: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/>', share: '<path d="M12 15V3.500M8 7l4-4 4 4M6 11H4.500v9.500h15V11H18"/>',
   note: '<path d="M5 3.500h14v12L14 20.500H5v-17ZM14 20.500v-5h5M8.500 8h7M8.500 12h4"/>', mood: '<circle cx="12" cy="12" r="8.500"/><path d="M8.500 14c1.800 2.300 5.200 2.300 7 0M9 9.500h.01M15 9.500h.01"/>',
 };
@@ -102,6 +103,7 @@ function control(f, v, i) {
     case 'select': { const o = optList(f); return `<select ${a}>${f.required && o.some(x => x[0] === val) ? '' : `<option value="">${esc(f.none || 'Escolha')}</option>`}${o.map(([k, l]) => `<option value="${esc(k)}" ${String(k) === String(val) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`; }
     case 'chips': return `<div class="chips" role="radiogroup" aria-label="${esc(f.label)}">${optList(f).map(([k, l]) => `<label class="chip"><input type="radio" name="${f.k}" value="${esc(k)}" ${String(k) === String(val) ? 'checked' : ''}><span>${esc(l)}</span></label>`).join('')}</div>`;
     case 'days': return `<div class="chips days">${[1, 2, 3, 4, 5, 6, 0].map(d => `<label class="chip"><input type="checkbox" name="${f.k}" value="${d}" ${(v || []).includes(d) ? 'checked' : ''}><span aria-label="${DOW3[d]}">${DOW3[d][0].toUpperCase()}</span></label>`).join('')}</div>`;
+    case 'multi': return `<div class="chips" role="group" aria-label="${esc(f.label)}">${optList(f).map(([k, l]) => `<label class="chip"><input type="checkbox" name="${f.k}" value="${esc(k)}" ${(v || []).includes(k) ? 'checked' : ''}><span>${esc(l)}</span></label>`).join('')}</div>`;
     case 'toggle': return `<label class="switch"><input ${a} type="checkbox" ${v ? 'checked' : ''}><i></i><span>${esc(f.text || f.label)}</span></label>`;
     case 'times': return `<div class="times" data-times="${f.k}">${(v?.length ? v : ['']).map(t => timeRow(t)).join('')}</div><button type="button" class="link" data-addtime="${f.k}">+ Outro horário</button>`;
     case 'photos': return `<div class="photos" data-photos="${f.k}"></div><label class="btn ghost file">Adicionar foto<input type="file" accept="image/*" data-pick="${f.k}"></label>`;
@@ -116,7 +118,7 @@ export function form({ title, fields, values = {}, onSave, onDelete, saveLabel =
   for (const f of fields) if (v0[f.k] === undefined && f.def !== undefined) v0[f.k] = typeof f.def === 'function' ? f.def() : f.def;
   const photos = {}, added = [];
   let saved = false;
-  const d = sheet(title, `<form novalidate>${intro}${fields.map((f, i) => (f.type === 'head' ? `<h3>${esc(f.label)}</h3>${f.hint ? `<p class="hint">${esc(f.hint)}</p>` : ''}` : `<div class="fld" data-f="${i}">${f.type === 'toggle' ? '' : `<label ${['chips', 'days', 'times', 'photos'].includes(f.type) ? '' : `for="f${i}"`}>${esc(f.label)}${f.required ? '' : ' <em>opcional</em>'}</label>`}${control(f, v0[f.k], i)}${f.hint ? `<p class="hint">${esc(f.hint)}</p>` : ''}<p class="err" hidden></p></div>`)).join('')}
+  const d = sheet(title, `<form novalidate>${intro}${fields.map((f, i) => (f.type === 'head' ? `<h3>${esc(f.label)}</h3>${f.hint ? `<p class="hint">${esc(f.hint)}</p>` : ''}` : `<div class="fld" data-f="${i}">${f.type === 'toggle' ? '' : `<label ${['chips', 'days', 'multi', 'times', 'photos'].includes(f.type) ? '' : `for="f${i}"`}>${esc(f.label)}${f.required ? '' : ' <em>opcional</em>'}</label>`}${control(f, v0[f.k], i)}${f.hint ? `<p class="hint">${esc(f.hint)}</p>` : ''}<p class="err" hidden></p></div>`)).join('')}
     <div class="formbar">${onDelete ? '<button type="button" class="btn danger ghost" data-del>Excluir</button>' : ''}<button class="btn" type="submit">${esc(saveLabel)}</button></div></form>`,
   { onClose: () => { if (!saved) dropPhotos(added).catch(() => {}); } });
   const F = $('form', d);
@@ -127,6 +129,7 @@ export function form({ title, fields, values = {}, onSave, onDelete, saveLabel =
       const el = F.elements[f.k];
       out[f.k] = f.type === 'number' ? parseNum(el.value) : f.type === 'toggle' ? el.checked
         : f.type === 'days' ? $$(`input[name="${f.k}"]:checked`, F).map(x => +x.value)
+          : f.type === 'multi' ? $$(`input[name="${f.k}"]:checked`, F).map(x => x.value)
           : f.type === 'chips' ? ($(`input[name="${f.k}"]:checked`, F)?.value ?? null)
             : f.type === 'times' ? [...new Set($$(`[data-times="${f.k}"] input`, F).map(x => x.value).filter(Boolean))].sort()
               : f.type === 'photos' ? photos[f.k] : (el.value.trim() || null);
@@ -213,6 +216,15 @@ export function bars(data, { goal, max, fmt = v => num(v), title = '', every, hi
   <div class="plot">${goal ? `<i class="goal" style="bottom:${(Math.min(1, goal / top) * 100).toFixed(1)}%"></i>` : ''}
   ${data.map((d, i) => { const t = `${d.tip || d.label}: ${d.value === null ? 'sem dados' : fmt(d.value)}`; return `<button type="button" class="col ${i === sel ? 'sel' : ''}" data-bar="${esc(t)}" aria-label="${esc(t)}">${d.value === null ? '<i class="nd"></i>' : `<i class="bar" style="height:${Math.max(1.5, (d.value / top) * 100).toFixed(1)}%"></i>`}</button>`; }).join('')}</div>
   <div class="xax">${data.map((d, i) => `<span>${i % step === 0 ? esc(d.label) : ''}</span>`).join('')}</div>${goal ? `<p class="key"><i></i>meta: ${esc(fmt(goal))}</p>` : ''}</figure>`;
+}
+// Linha para valores que não partem do zero (peso, medidas, carga). A escala vai do menor ao maior valor mostrado.
+export function line(points, { fmt = v => num(v), title = '' } = {}) {
+  const data = points.slice(-20), v = data.map(d => d.value), lo = Math.min(...v), hi = Math.max(...v), n = data.length, last = n - 1;
+  const y = x => (hi === lo ? 50 : 8 + (x - lo) / (hi - lo) * 84), x = i => (i + 0.5) / n * 100, step = Math.ceil(n / 6);
+  return `<figure class="chart" aria-label="${esc(title)}"><figcaption><span>${esc(title)}</span><b data-read>${esc(data[last].tip)}: ${esc(fmt(v[last]))}</b></figcaption>
+  <div class="plot line"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polyline points="${v.map((d, i) => `${x(i).toFixed(2)},${(100 - y(d)).toFixed(2)}`).join(' ')}"/></svg>
+  ${data.map((d, i) => { const t = `${d.tip}: ${fmt(d.value)}`; return `<button type="button" class="col ${i === last ? 'sel' : ''}" data-bar="${esc(t)}" aria-label="${esc(t)}"><i class="dot" style="bottom:${y(d.value).toFixed(1)}%"></i></button>`; }).join('')}</div>
+  <div class="xax">${data.map((d, i) => `<span>${(last - i) % step === 0 ? esc(d.label) : ''}</span>`).join('')}</div>${hi > lo ? `<p class="key">de ${esc(fmt(lo))} a ${esc(fmt(hi))}</p>` : ''}</figure>`;
 }
 // Faixas de sono: cada coluna vai da hora de dormir à de acordar, numa escala que começa às 18h.
 export function sleepBands(data) {

@@ -3,7 +3,8 @@ import { buildIndex } from './calc.js';
 
 export const TYPES = ['habits', 'habitLogs', 'water', 'sleep', 'mood', 'careSteps', 'careLogs', 'products', 'skinNotes', 'hairPlan', 'hairEvents',
   'meds', 'medLogs', 'books', 'readings', 'quotes', 'knowledge', 'tasks', 'notes', 'exercises', 'measures', 'goals', 'goalLogs',
-  'cycles', 'assessments', 'cycleGoals', 'wins', 'diary', 'periods', 'periodDays'];
+  'cycles', 'assessments', 'cycleGoals', 'wins', 'diary', 'periods', 'periodDays',
+  'fitDays', 'workouts', 'liftLogs', 'menus', 'mealLogs'];
 
 // Registros que deixam de fazer sentido quando o item principal é excluído.
 export const CHILDREN = {
@@ -16,7 +17,7 @@ export const D = { settings: {} };
 let db;
 const listeners = [];
 export const onChange = f => listeners.push(f);
-const changed = () => { D.idx = buildIndex(D); listeners.forEach(f => f()); };
+const changed = quiet => { D.idx = buildIndex(D); if (!quiet) listeners.forEach(f => f()); };
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
 function tx(stores, work) {
@@ -45,13 +46,13 @@ async function load() {
 }
 export const get = (type, id) => D[type].find(r => r.id === id);
 
-// Grava vários registros numa única transação: ou entram todos, ou nenhum.
-export async function saveMany(type, list) {
+// Grava vários registros numa única transação: ou entram todos, ou nenhum. Com quiet, a tela não é redesenhada.
+export async function saveMany(type, list, quiet) {
   const now = Date.now();
   const rows = list.map(r => ({ ...r, id: r.id || uid(), type, createdAt: r.createdAt || now, updatedAt: now }));
   await tx(['records'], t => rows.forEach(r => t.objectStore('records').put(r)));
   for (const r of rows) { const i = D[type].findIndex(x => x.id === r.id); if (i < 0) D[type].push(r); else D[type][i] = r; }
-  changed();
+  changed(quiet);
   if (!D.settings.persistAsked) { D.settings.persistAsked = true; navigator.storage?.persist?.().catch(() => {}); }
   return rows;
 }

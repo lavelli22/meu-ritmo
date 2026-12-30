@@ -39,7 +39,7 @@ function groupBy(list, key) {
 }
 export function buildIndex(D) {
   const byDate = {};
-  for (const t of ['water', 'sleep', 'mood', 'exercises', 'readings', 'knowledge', 'measures', 'medLogs', 'careLogs', 'goalLogs']) byDate[t] = groupBy(D[t], r => r.date);
+  for (const t of ['water', 'sleep', 'mood', 'exercises', 'readings', 'knowledge', 'measures', 'medLogs', 'careLogs', 'goalLogs', 'periodDays', 'fitDays', 'liftLogs', 'mealLogs']) byDate[t] = groupBy(D[t], r => r.date);
   return {
     byDate,
     habitLog: new Map((D.habitLogs || []).map(l => [l.habitId + '|' + l.date, l])),
@@ -49,6 +49,9 @@ export function buildIndex(D) {
 }
 const idx = D => (D.idx ||= buildIndex(D));
 export const on = (D, type, date) => idx(D).byDate[type].get(date) || EMPTY;
+
+/* ---------- Treino ---------- */
+export const trained = (D, date) => on(D, 'fitDays', date).some(r => (r.mod || []).some(m => m !== 'Descanso')) || on(D, 'exercises', date).length > 0;
 
 /* ---------- Hidratação ---------- */
 export const waterTotal = (D, date) => sum(on(D, 'water', date).map(r => r.ml));
@@ -201,6 +204,7 @@ export function habitDay(D, h, date) {
 }
 function autoValue(D, h, date) {
   if (h.auto === 'water') { const t = waterTotal(D, date); return t ? { value: t, target: waterGoal(D, date) || t } : null; }
+  if (h.auto === 'train') return trained(D, date) ? { value: 1, target: 1 } : null;
   if (h.auto === 'sleep') return on(D, 'sleep', date).length ? { value: 1, target: 1 } : null;
   if (h.auto === 'careM' || h.auto === 'careN') { const c = careRoutine(D, h.auto === 'careM' ? 'manha' : 'noite', date); return c.done ? { value: c.done, target: c.total } : null; }
   return null;
@@ -341,6 +345,7 @@ export function summary(D, from, to, today) {
     sleep: s.avg, sleepDays: s.days, sleepDeviation: s.deviation,
     mood: avg(mood), moodDays: mood.length,
     exercises: ex.length, exerciseMinutes: sum(ex.map(e => +e.minutes || 0)), exerciseDays: new Set(ex.map(e => e.date)).size,
+    trainDays: days.filter(d => trained(D, d)).length,
     care: careDays(D, from, end),
     routinesM: days.filter(d => careRoutine(D, 'manha', d).state === 'done').length,
     routinesN: days.filter(d => careRoutine(D, 'noite', d).state === 'done').length,
@@ -362,6 +367,7 @@ export function goalProgress(D, g, today) {
     switch (g.metric) {
       case 'habit': return habit && habitDay(D, habit, d).state === 'done' ? 1 : 0;
       case 'water': { const w = waterGoal(D, d); return w && waterTotal(D, d) >= w ? 1 : 0; }
+      case 'train': return trained(D, d) ? 1 : 0;
       case 'sleep': return on(D, 'sleep', d).length ? 1 : 0;
       case 'exercise': return on(D, 'exercises', d).length;
       case 'pages': return readingSum(D, d).pages;
@@ -400,8 +406,8 @@ export function incorporated(D, from, to, today) {
 
 /* ---------- Conquistas (simbólicas e com teto, para não estimular excesso) ---------- */
 export function achievements(D, today) {
-  const dated = ['water', 'sleep', 'mood', 'knowledge', 'careLogs', 'medLogs', 'habitLogs'];
-  const area = { water: 'a', sleep: 'b', mood: 'b', exercises: 'c', readings: 'd', knowledge: 'd', careLogs: 'e', medLogs: 'f' };
+  const dated = ['water', 'sleep', 'mood', 'knowledge', 'careLogs', 'medLogs', 'habitLogs', 'fitDays'];
+  const area = { fitDays: 'c', water: 'a', sleep: 'b', mood: 'b', exercises: 'c', readings: 'd', knowledge: 'd', careLogs: 'e', medLogs: 'f' };
   const days = new Set(), weekAreas = new Map();
   for (const t of dated) for (const r of D[t] || []) {
     if (r.date > today) continue;
