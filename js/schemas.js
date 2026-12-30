@@ -1,7 +1,7 @@
 // Descrição de cada tipo de registro: campos do formulário, título e detalhe nas listas, busca e CSV.
 import { D, get, save, saveSettings, remove, related } from './db.js';
 import { addDays, sleepMinutes, hm, medStock, goalAt, cycleInfo } from './calc.js';
-import { GENRES, OTHER, STATUS, TAGS, REASONS, genre, authors } from './reading-logic.js';
+import { GENRES, RETIRED, OTHER, STATUS, TAGS, REASONS, genre, authors } from './reading-logic.js';
 import { translate, define } from './reading-api.js';
 import { esc, form, ask, toast, fail, today, fRel, fDate, fShort, num, dur, plural, DOW3 } from './ui.js';
 
@@ -179,7 +179,7 @@ export const SCH = {
       { k: 'title', label: 'Título', required: true }, { k: 'author', label: 'Autor', hint: 'Mais de um? Separe com ponto e vírgula.' },
       { k: 'status', label: 'Situação', type: 'chips', required: true, def: 'lendo', options: Object.entries(STATUS) },
       { k: 'pages', label: 'Total de páginas', type: 'number', int: true, min: 0, max: 20000 }, { k: 'page', label: 'Página atual', type: 'number', int: true, min: 0, max: 20000, check: (x, v) => (x && v.pages && x > v.pages ? 'É maior que o total de páginas.' : ''), hint: 'A página informada aqui não conta como leitura de hoje. Para contar, use “Registrar leitura”.' },
-      { k: 'genre', label: 'Gênero', type: 'select', none: 'Escolher', options: [...GENRES, OTHER].map(g => [g.id, g.name]) },
+      { k: 'genre', label: 'Gênero', type: 'select', none: 'Escolher', options: () => [...GENRES, ...RETIRED.filter(g => D.books.some(b => b.genre === g.id)), OTHER].map(g => [g.id, g.name]) },
       { k: 'start', label: 'Início', type: 'date', check: notFuture, show: v => v.status !== 'quero' }, { k: 'end', label: 'Fim', type: 'date', show: v => v.status === 'lido' || v.status === 'parei', check: (x, v) => (x && v.start && x < v.start ? 'O fim vem antes do início.' : notFuture(x)), hint: 'Sem a data do fim, o livro lido entra só no ranking “Sempre”.' },
       ...RATE.map(f => ({ ...f, show: v => v.status !== 'quero' })), notes({ label: 'Anotações' }),
     ],
