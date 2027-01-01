@@ -60,6 +60,22 @@ function sono() {
 
 /* ---------- Autocuidado ---------- */
 const lowProduct = p => p.level !== null && p.level !== undefined && p.level <= (p.lowAt ?? 20);
+// Cronograma do dia na tela Hoje: cabelo, manhã e noite, para marcar ali mesmo. Rotina encerrada vira uma linha.
+export function careCard(d) {
+  const isT = d === today(), planned = D.hairPlan.filter(h => h.date === d), late = isT ? D.hairPlan.filter(h => !h.done && h.date < d && C.diffDays(h.date, d) <= 14).sort((a, b) => a.date.localeCompare(b.date)) : [];
+  const next = D.hairPlan.filter(h => !h.done && h.date > d).sort((a, b) => a.date.localeCompare(b.date))[0];
+  const row = (act, on, missed, label, sub, open) => `<li class="row hab ${on ? 'done' : missed ? 'missed' : ''}"><button class="tick ${on ? 'done' : missed ? 'missed' : ''}" data-a="${act}" aria-pressed="${on}" aria-label="${on ? 'Desmarcar' : 'Concluir'} ${esc(label)}">${icon(missed ? 'x' : 'check')}</button><button class="grow" data-a="${open}"><b>${esc(label)}</b>${sub ? `<span>${esc(sub)}</span>` : ''}</button></li>`;
+  const product = x => (x.productId && get('products', x.productId)?.name) || '';
+  const hair = [...late.map(h => row(`hairlate:${esc(h.id)}`, false, false, h.kind, ['era para ' + fShort(h.date), product(h)].filter(Boolean).join(' · '), `edit:hairPlan~${esc(h.id)}`)), ...planned.map(h => row(`hair:${esc(h.id)}`, !!h.done, false, h.kind, product(h), `edit:hairPlan~${esc(h.id)}`))];
+  const part = (p, label, time) => {
+    const st = C.careSteps(D, p, d), r = C.careRoutine(D, p, d); if (!st.length) return '';
+    if (r.total && r.done + r.missed === r.total) return `<button class="carefold" data-a="care:${p}~${d}">${icon('check')}<b>${label}</b><span>${r.done === r.total ? 'completa' : `${r.done} de ${r.total}`}</span></button>`;
+    return `<div><p class="lbl">${label}${time ? ' · ' + esc(time) : ''}</p><ul class="list">${st.map(s => { const x = C.careState(D, s.id, d); return row(`step:${esc(s.id)}~${d}`, x === 'done', x === 'missed', s.name, [product(s), s.optional ? 'quando aplicável' : '', x === 'missed' ? 'não feito' : ''].filter(Boolean).join(' · '), `care:${p}~${d}`); }).join('')}</ul></div>`;
+  };
+  const day = part('manha', 'Manhã', D.settings.careM) + part('noite', 'Noite', D.settings.careN);
+  const foot = next ? `<p class="sub">Próximo cuidado do cabelo: <b>${esc(next.kind)}</b>, ${esc(fRel(next.date).toLowerCase())}.</p>` : !isT || planned.length || late.length ? '' : '<button class="link" data-a="hairplan">Montar cronograma do cabelo</button>';
+  return card(isT ? 'Autocuidado de hoje' : 'Autocuidado', `${hair.length ? `<div><p class="lbl">Cabelo</p><ul class="list">${hair.join('')}</ul></div>` : ''}${day || (D.careSteps.length ? '<p class="sub">Nenhuma etapa de rotina para este dia.</p>' : empty('Monte sua rotina da manhã e da noite. Ela aparece aqui todo dia.', btn('Montar rotina', `care:manha~${d}`)))}${foot}`, `<button class="link" data-a="care:manha~${d}">Editar</button>`);
+}
 function cuidado() {
   const mode = segv('cuidado', 'rotina'), t = today(), d = S.care || t;
   let body = '';
@@ -124,6 +140,8 @@ export const AREA_ACTIONS = {
   allsteps: (p, d) => setSteps(p, d, 'done'), nosteps: (p, d) => setSteps(p, d, 'missed'),
   use: id => { const p = get('products', id); form({ title: p.name, values: { level: p.level }, fields: [{ k: 'level', label: 'Quanto resta', type: 'chips', required: true, options: [['100', 'Cheio'], ['75', '75%'], ['50', '50%'], ['25', '25%'], ['10', '10%'], ['0', 'Acabou']] }], onSave: v => save('products', { ...p, level: +v.level }) }); },
   hair: async id => { const h = get('hairPlan', id); if (!h.done && h.date > today()) { if (await ask('Feito antes da data?', 'O cuidado será registrado com a data de hoje.', 'Registrar hoje')) await save('hairPlan', { ...h, done: true, date: today() }); } else await save('hairPlan', { ...h, done: !h.done }); },
+  // Cuidado atrasado feito agora: fica registrado na data de hoje.
+  hairlate: id => save('hairPlan', { ...get('hairPlan', id), done: true, date: today() }),
   hairplan: () => form({ title: 'Montar cronograma', saveLabel: 'Criar cronograma', intro: '<p class="hint box">Você escolhe a ordem e o intervalo. As datas podem ser editadas depois, uma a uma.</p>', fields: [{ k: 'start', label: 'Primeiro cuidado', type: 'date', required: true, def: today }, { k: 'every', label: 'Intervalo', type: 'number', int: true, required: true, min: 1, max: 60, def: 7, unit: 'dias' }, ...[1, 2, 3, 4].map(i => ({ k: 's' + i, label: `${i}º cuidado`, type: 'select', none: i === 1 ? 'Escolha' : 'Nenhum', required: i === 1, options: HAIR })), { k: 'times', label: 'Repetir a sequência', type: 'number', int: true, required: true, min: 1, max: 12, def: 1, unit: 'vezes' }], onSave: async v => { const s = [v.s1, v.s2, v.s3, v.s4].filter(Boolean), rows = []; for (let i = 0; i < s.length * v.times; i++) rows.push({ kind: s[i % s.length], date: C.addDays(v.start, i * v.every), done: false }); await saveMany('hairPlan', rows); toast(plural(rows.length, 'cuidado planejado', 'cuidados planejados')); } }),
   extra: (id, d) => edit('medLogs', null, { medId: id, date: d, units: get('meds', id).units || 1 }),
   refill: id => { const m = get('meds', id), st = C.medStock(D, m); form({ title: 'Repor estoque', intro: `<p class="sub">${esc(m.name)}${st !== null ? ` · hoje: ${num(st, 2)}` : ''}</p>`, fields: [{ k: 'n', label: 'Quantidade que entrou', type: 'number', required: true, min: 0.01, max: 100000 }], onSave: v => save('meds', { ...m, stock: (st === null ? 0 : m.stock) + v.n, stockAt: st === null ? Date.now() : m.stockAt }) }); },

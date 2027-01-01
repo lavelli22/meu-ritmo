@@ -5,7 +5,7 @@ import { SCH, edit, del, habitFreq, CATS, MOOD, AUTO, LINKS, linkOf, lab } from 
 import { $, $$, esc, icon, today, num, pct, dur, fDate, fShort, fLong, fMonth, fMon, fRel, plural, DOW3, toast, fail, sheet, ask, form, bars, meter, ring, level, heatMonth } from './ui.js';
 import { PHRASES } from './phrases.js';
 import { reminders, buildIcs, startWatch } from './reminders.js';
-import { AREAS_SCREENS, AREA_ACTIONS } from './areas.js';
+import { AREAS_SCREENS, AREA_ACTIONS, careCard } from './areas.js';
 import { EVOLUTION, EVO_ACTIONS, loadPhotos } from './evolution.js';
 import { PERIOD_SCREENS, PERIOD_ACTIONS, periodStats, periodCard } from './period.js';
 import { PLAN_SCREENS, PLAN_ACTIONS } from './plan.js';
@@ -93,12 +93,12 @@ function hoje() {
   const pend = hs.filter(h => ['none', 'partial'].includes(C.habitDay(D, h, d).state)).sort(byTime), closed = hs.filter(h => !pend.includes(h)).sort(byTime);
   const w = C.waterTotal(D, d), g = C.waterGoal(D, d), slots = C.medSlots(D, d), sl = C.sleepOn(D, d);
   const ws = C.weekStart(d), wk = C.summary(D, ws, C.addDays(ws, 6), today());
-  const cM = C.careRoutine(D, 'manha', d), cN = C.careRoutine(D, 'noite', d);
   const [, m, dd] = d.split('-').map(Number), phrase = PHRASES[(m * 31 + dd) % PHRASES.length];
   return `<div class="top"><div class="grow"><p class="date">${esc(fLong(d))}</p><h1>${isT ? `${hello()}${D.settings.name ? ', ' + esc(D.settings.name) : ''}` : esc(fRel(d))}</h1></div><button class="ib" data-a="search" aria-label="Pesquisar">${icon('search')}</button><button class="ib" data-a="go:ajustes" aria-label="Ajustes">${icon('gear')}</button><button class="ib accent" data-a="quick" aria-label="Novo registro">${icon('plus')}</button></div>
   ${shortcuts(d)}
   ${rhythm(d)}${isT ? notices() : `<button class="notice" data-a="day:${today()}">${icon('cal')}<span><b>Você está vendo outro dia</b>O que marcar aqui fica em ${esc(fDate(d))}. Toque para voltar a hoje.</span></button>`}
   <section class="hero">${ring(st.progress, st.scheduled ? Math.round((st.progress || 0) * 100) + '%' : '–', st.scheduled ? 'do dia' : 'sem hábitos')}<div class="herot"><p><b>${st.done}</b> de ${plural(st.scheduled, 'hábito concluído', 'hábitos concluídos')}</p><p><b>${st.none + st.partial}</b> ${isT ? (st.none + st.partial === 1 ? 'pendente' : 'pendentes') : 'sem registro completo'}</p><p><b>${num(sk.current)}</b> ${sk.current === 1 ? 'dia seguido' : 'dias seguidos'}</p></div><blockquote>${esc(phrase)}</blockquote></section>
+  ${careCard(d)}
   ${moneyCard(d)}
   ${card('Hábitos', hs.length ? `<ul class="list">${pend.map(h => habitRow(h, d)).join('')}${closed.map(h => habitRow(h, d)).join('')}</ul>${st.none ? `<button class="link" data-a="closeday:${d}">Encerrar o dia: marcar os sem registro como não feitos</button>` : ''}` : empty(D.habits.length ? 'Nenhum hábito previsto para este dia.' : 'Crie o primeiro hábito e acompanhe no seu ritmo.', btn('Criar hábito', 'new:habits')), add('habits', 'Novo'))}
   ${card('Top 3 do dia', top3(d), '<button class="link" data-a="go:agenda">Agenda</button>')}
@@ -106,7 +106,6 @@ function hoje() {
   ${fitCard(d)}
   ${isT ? periodCard() : ''}
   ${slots.length ? card('Suplementos e medicações', `<ul class="list">${slots.map(x => slotRow(x, d)).join('')}</ul>`, '<button class="link" data-a="go:medicacoes">Detalhes</button>') : ''}
-  ${card('Autocuidado', `<div class="pair">${[['manha', 'Manhã', cM, 'sun'], ['noite', 'Noite', cN, 'moon']].map(([k, l, c, i]) => `<button data-a="care:${k}~${d}">${icon(i)}<b>${l}</b><span>${c.total ? `${c.done} de ${c.total}` : 'sem etapas'}</span></button>`).join('')}</div>`)}
   ${card('Sono e disposição', `${sl === null ? `<button class="slot" data-a="new:sleep~${d}">${icon('plus')}Registrar como dormiu</button>` : `<ul class="list">${C.on(D, 'sleep', d).map(r => rowOf('sleep', r)).join('')}</ul>`}<p class="lbl">Disposição durante o dia</p>${moodPick(d)}`, '<button class="link" data-a="go:sono">Detalhes</button>')}
   ${card(ws === C.weekStart(today()) ? 'Resumo da semana' : 'Resumo daquela semana', `<div class="stats">${stat(pct(wk.rate), 'hábitos', wk.recorded ? `${wk.recorded} registros` : '')}${stat(wk.water === null ? 'sem dados' : fmtW(wk.water), 'água por dia')}${stat(dur(wk.sleep), 'sono por noite')}</div>`, '<button class="link" data-a="report">Relatório</button>')}`;
 }
