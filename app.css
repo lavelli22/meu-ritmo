@@ -206,3 +206,12 @@ summary span{display:grid;gap:1px;color:var(--ink)}summary span b{font-size:15px
 /* Lista pronta de livros */
 .picks{display:flex;gap:6px;flex:none}.pick{min-height:44px;min-width:46px;padding:6px 11px;border-radius:12px;background:var(--soft);font-size:14px;font-weight:600}.pick[aria-pressed=true]{background:var(--acc);color:var(--on)}
 .pickbar{position:sticky;bottom:calc(68px + env(safe-area-inset-bottom));z-index:3}.pickbar .btn{box-shadow:0 4px 18px #0003}.pickbar .btn:disabled{opacity:1;background:var(--soft);color:var(--mut)}
+/* Como fazer: desenhos dos exercícios */
+.figbox{display:grid;justify-items:center;gap:4px;width:100%;background:var(--card);border-radius:20px;padding:12px;font-size:12.5px;color:var(--mut)}
+.fig{width:100%;max-width:340px;height:auto;display:block}.two{display:grid;grid-template-columns:1fr 1fr;gap:8px;background:var(--card);border-radius:20px;padding:12px}
+.fig *{fill:none;stroke-linecap:round;stroke-linejoin:round}
+.fig .bn{stroke:var(--acc);stroke-width:7}.fig .bo{stroke:var(--card);stroke-width:10.5}.fig .bf{stroke:var(--l2);stroke-width:7}.fig .bs{stroke:var(--acc);stroke-width:13}.fig .bt{fill:var(--acc);stroke:var(--acc);stroke-width:7}.fig .bh{fill:var(--acc)}
+.fig .ft{fill:var(--soft);stroke:var(--acc);stroke-width:3}.fig .arrow{stroke:var(--warn);stroke-width:2.5}
+.fig .gf{stroke:var(--mut);stroke-width:1.5}.fig .gb{fill:var(--line);stroke:var(--mut);stroke-width:1}.fig .gl{stroke:var(--mut);stroke-width:3}.fig .gt{stroke:var(--mut);stroke-width:6}.fig .gc{stroke:var(--mut);stroke-width:1.5}
+.fig .gd{fill:var(--ink)}.fig .gp{fill:var(--card);stroke:var(--ink);stroke-width:2.5}.fig .gband{stroke:var(--warn);stroke-width:3}
+.isnow{box-shadow:0 0 0 2px var(--acc)}.howto .i{width:16px;height:16px}.row .tick:disabled{opacity:.45}

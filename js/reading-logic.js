@@ -9,7 +9,15 @@ export const GENRES = [
 // Gêneros que saíram das opções. Livros que já usavam um deles continuam com o nome e a cor.
 export const RETIRED = [['biografia', 'Biografia e memórias', '#7a5a22'], ['poesia', 'Poesia', '#6b4a94'], ['teatro', 'Teatro', '#a03c3c'], ['historia', 'História', '#6d5140'], ['quadrinhos', 'Quadrinhos', '#a8431f']].map(([id, name, color]) => ({ id, name, color, subject: '' }));
 export const OTHER = { id: 'outro', name: 'Outro', color: '#5c5c68' };
-export const genre = id => GENRES.find(g => g.id === id) || RETIRED.find(g => g.id === id) || (id === 'outro' ? OTHER : null);
+// Categorias criadas pela pessoa. Quem guarda é o app; aqui só se pergunta quais são.
+let own = () => [];
+export const ownFrom = f => { own = f; };
+export const custom = () => own().filter(g => g?.id && g.name).map(g => ({ subject: '', ...g }));
+export const allGenres = () => [...GENRES, ...custom()];
+const COLORS = ['#a8431f', '#6b4a94', '#1d6a86', '#7a5a22', '#a03c3c', '#4a6b2a', '#8a3a68', '#3b4f9a'];
+export const newGenre = name => ({ id: 'meu-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name, color: COLORS[own().length % COLORS.length] });
+export const sameGenre = (name, id) => [...allGenres(), ...RETIRED, OTHER].find(g => g.id !== id && fold(g.name) === fold(name));
+export const genre = id => GENRES.find(g => g.id === id) || custom().find(g => g.id === id) || RETIRED.find(g => g.id === id) || (id === 'outro' ? OTHER : null);
 export const REASONS = ['Vocabulário', 'Tema', 'Tamanho', 'Estilo'];
 export const STATUS = { lendo: 'Lendo', quero: 'Quero ler', lido: 'Lido', parei: 'Parei' };
 export const TAGS = ['Vida', 'Amor', 'Coragem', 'Reflexão', 'Humor', 'Conhecimento'];
@@ -65,7 +73,7 @@ export function ranking(books, logs, period) {
 }
 export function challenge(books, card, period) {
   const read = readIn(books, period);
-  return GENRES.filter(g => card.includes(g.id)).map(g => ({ ...g, count: read.filter(b => b.genre === g.id).length }));
+  return allGenres().filter(g => card.includes(g.id)).map(g => ({ ...g, count: read.filter(b => b.genre === g.id).length }));
 }
 
 // ---------- Cartões de palavras: cada acerto aumenta o intervalo ----------

@@ -109,6 +109,9 @@ export async function restore(o, replace) {
     const r = t.objectStore('records'), p = t.objectStore('photos');
     if (replace) { r.clear(); p.clear(); }
     o.records.forEach(x => { if (replace || x.type !== 'settings') r.put(x); });
+    // Ao juntar, as categorias de livro criadas no outro aparelho vêm com os livros.
+    const mine = D.settings.reading?.custom || [], more = replace ? [] : (o.records.find(x => x.type === 'settings')?.reading?.custom || []).filter(g => g?.id && !mine.some(x => x.id === g.id));
+    if (more.length) r.put({ ...D.settings, id: 'settings', type: 'settings', reading: { ...D.settings.reading, custom: [...mine, ...more] } });
     o.photos.forEach(x => p.put(x));
   });
   await load(); changed();

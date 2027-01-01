@@ -4,12 +4,13 @@ import * as L from './reading-logic.js';
 import { findBooks, translate, DAILY } from './reading-api.js';
 import { BOOKS, EXTRA, SOURCE } from './reading-lists.js';
 import { D, get, save, saveAll, saveMany, saveSettings, remove } from './db.js';
-import { SCH, edit, RATE, count, used } from './schemas.js';
+import { SCH, edit, addGenre, RATE, count, used } from './schemas.js';
 import { $, $$, esc, icon, today, num, dur, fDate, fShort, fRel, plural, DOW, toast, fail, sheet, ask, form, bars, meter } from './ui.js';
 import { S, page, card, seg, segv, filterChips, add, empty, btn, stat, listOf, recent, render, go, markLinked } from './app.js';
 
 /* ================= DADOS E PEDAÇOS ================= */
-const conf = () => ({ year: 12, day: 20, genres: L.GENRES.map(g => g.id), ...D.settings.reading });
+const NAME = { k: 'name', label: 'Nome', required: true, ph: 'Ex.: Dark romance', check: (x, id) => (x?.length > 40 ? 'Use até 40 letras.' : x && L.sameGenre(x, id) ? 'Já existe uma categoria com esse nome.' : '') };
+const conf = () => ({ year: 12, day: 20, genres: L.allGenres().map(g => g.id), ...D.settings.reading });
 const by = b => L.authors(b).join(', ');
 const byTitle = (a, b) => a.title.localeCompare(b.title);
 const withStatus = s => D.books.filter(b => b.status === s);
@@ -67,7 +68,7 @@ function estante() {
   if (!D.books.length) return empty('Nenhum livro ainda. Busque pela internet ou preencha à mão.', `<div class="row2">${btn('Adicionar livro', 'addbook')}${btn('Listas prontas', 'go:listas', 'ghost')}</div>`);
   const q = query('shelf'), l = D.books.filter(b => !q || L.fold([b.title, b.author, L.genre(b.genre)?.name].join(' ')).includes(q)), of = s => l.filter(b => b.status === s), mode = segv('shelf', 'lombadas');
   const read = of('lido').sort((a, b) => (b.end || '').localeCompare(a.end || '') || byTitle(a, b)), sec = (t, rows, end) => (rows.length ? card(`${t} (${rows.length})`, list(rows.map(b => bookRow(b, end?.(b))))) : '');
-  return `${D.books.length > 4 ? find('shelf', 'Título, autor ou gênero') : ''}<div class="row2">${btn('Adicionar livro', 'addbook')}${btn('Listas prontas', 'go:listas', 'ghost')}</div>${l.length ? '' : empty('Nada encontrado na sua estante.')}
+  return `${D.books.length > 4 ? find('shelf', 'Título, autor ou gênero') : ''}<div class="row2">${btn('Adicionar livro', 'addbook')}${btn('Listas prontas', 'go:listas', 'ghost')}</div>${btn('Minhas categorias', 'mygenres', 'ghost wide')}${l.length ? '' : empty('Nada encontrado na sua estante.')}
   ${sec('Lendo', of('lendo'), b => (b.pages ? `<b class="end">${L.percent(b)}%</b>` : ''))}
   ${read.length ? card(`Lidos (${read.length})`, `${seg('shelf', [['lombadas', 'Lombadas'], ['lista', 'Lista']])}${mode === 'lombadas' ? `<div class="shelf">${read.map(spine).join('')}</div>` : list(read.map(b => bookRow(b, marks(b))))}`) : ''}
   ${sec('Quero ler', of('quero').sort(byTitle))}${sec('Parei', of('parei').sort(byTitle))}`;
@@ -121,7 +122,7 @@ function ranking() {
 }
 function generos(per) {
   const c = L.challenge(D.books, conf().genres, per), miss = c.filter(g => !g.count);
-  return card(`${c.length - miss.length} de ${c.length} gêneros explorados`, `${meter(c.length ? (c.length - miss.length) / c.length : 0, 'Gêneros explorados')}<div class="genres">${c.map(g => `<button class="${g.count ? 'on' : ''}" data-a="genre:${g.id}" ${g.count ? `style="background:${g.color}"` : ''}><b>${esc(g.name)}</b><small>${g.count ? plural(g.count, 'livro', 'livros') : 'falta'}</small></button>`).join('')}</div>${miss.length ? btn('Sortear um que falta', 'draw', 'wide') : c.length ? '<p><b>Cartela completa.</b> Você passou por todos os gêneros escolhidos.</p>' : ''}`, '<button class="link" data-a="genrecard">Escolher</button>');
+  return card(`${c.length - miss.length} de ${c.length} gêneros explorados`, `${meter(c.length ? (c.length - miss.length) / c.length : 0, 'Gêneros explorados')}<div class="genres">${c.map(g => `<button class="${g.count ? 'on' : ''}" data-a="genre:${g.id}" ${g.count ? `style="background:${g.color}"` : ''}><b>${esc(g.name)}</b><small>${g.count ? plural(g.count, 'livro', 'livros') : 'falta'}</small></button>`).join('')}</div>${miss.length ? btn('Sortear um que falta', 'draw', 'wide') : c.length ? '<p><b>Cartela completa.</b> Você passou por todos os gêneros escolhidos.</p>' : ''}`, '<button class="link" data-a="genrecard">Escolher</button>') + btn('Minhas categorias', 'mygenres', 'ghost wide');
 }
 
 /* ================= REGISTRAR LEITURA ================= */
@@ -346,10 +347,37 @@ export const READ_ACTIONS = {
   },
   fav: async id => { const q = get('quotes', id); await save('quotes', { ...q, fav: !q.fav }); },
   readgoals: () => form({ title: 'Metas de leitura', values: conf(), fields: [{ k: 'day', label: 'Páginas por dia', type: 'number', int: true, min: 0, max: 2000 }, { k: 'year', label: 'Livros por ano', type: 'number', int: true, min: 0, max: 999 }], onSave: async v => { await saveSettings({ reading: { ...D.settings.reading, day: v.day || 0, year: v.year || 0 } }); toast('Metas salvas'); } }),
-  genrecard: () => form({ title: 'Gêneros da cartela', values: { g: conf().genres }, fields: [{ k: 'g', label: 'Gêneros', type: 'multi', required: true, options: L.GENRES.map(g => [g.id, g.name]) }], onSave: v => saveSettings({ reading: { ...D.settings.reading, genres: v.g } }) }),
+  genrecard: () => form({ title: 'Gêneros da cartela', values: { g: conf().genres }, fields: [{ k: 'g', label: 'Gêneros', type: 'multi', required: true, options: L.allGenres().map(g => [g.id, g.name]) }], onSave: v => saveSettings({ reading: { ...D.settings.reading, genres: v.g } }) }),
+  mygenres: () => {
+    const l = L.custom(), n = id => D.books.filter(b => b.genre === id).length;
+    const d = sheet('Minhas categorias', `${l.length ? list(l.map(g => `<li class="row"><button class="grow" data-a="genre:${esc(g.id)}"><b>${esc(g.name)}</b><span>${plural(n(g.id), 'livro', 'livros')}</span></button><button class="link" data-a="genreedit:${esc(g.id)}" aria-label="Editar ${esc(g.name)}">Editar</button></li>`)) : '<p>Crie as categorias que quiser, como “Dark romance” ou “Livros da faculdade”. Elas aparecem na estante, no ranking e na cartela de gêneros.</p>'}${btn('Criar categoria', 'genrenew', 'wide')}`);
+    d.addEventListener('click', e => e.target.closest('[data-a]') && d.close());
+  },
+  genrenew: () => form({ title: 'Nova categoria', fields: [{ ...NAME, check: x => NAME.check(x) }], onSave: async v => { const id = await addGenre(v.name); render(); toast('Categoria criada'); setTimeout(() => READ_ACTIONS.genre(id)); } }),
+  genreedit: id => {
+    const g = L.genre(id), set = (f, genres) => { const r = D.settings.reading; return saveSettings({ reading: { ...r, custom: f(r.custom || []), ...(genres && r.genres ? { genres: genres(r.genres) } : {}) } }); };
+    form({
+      title: 'Editar categoria', values: { name: g.name }, fields: [{ ...NAME, check: x => NAME.check(x, id) }],
+      onSave: v => set(l => l.map(x => (x.id === id ? { ...x, name: v.name } : x))),
+      onDelete: async () => {
+        const mine = D.books.filter(b => b.genre === id), before = structuredClone(D.settings.reading);
+        if (!(await ask('Excluir categoria?', mine.length ? `Nenhum livro é apagado: ${plural(mine.length, 'livro passa', 'livros passam')} para “Outro”.` : 'Nenhum livro usa esta categoria.', 'Excluir', true))) return false;
+        if (mine.length) await saveMany('books', mine.map(b => ({ ...b, genre: 'outro' })), true);
+        await set(l => l.filter(x => x.id !== id), l => l.filter(x => x !== id));
+        toast('Categoria excluída', 'Desfazer', async () => { try { if (mine.length) await saveMany('books', mine, true); await saveSettings({ reading: { ...D.settings.reading, custom: before.custom, ...(before.genres ? { genres: before.genres } : {}) } }); } catch (e) { fail(e); } }, 8000);
+        return true;
+      },
+    });
+  },
+  // Põe na categoria livros que já estão na estante.
+  genrefill: id => {
+    const g = L.genre(id), l = [...D.books].filter(b => b.genre !== id).sort(byTitle);
+    if (!l.length) return toast('Não há outros livros na estante.');
+    form({ title: `Pôr em ${g.name}`, saveLabel: 'Mover', intro: '<p class="hint box">Cada livro fica em uma categoria só.</p>', fields: [{ k: 'b', label: 'Livros', type: 'multi', required: true, options: l.map(b => [b.id, b.title]) }], onSave: async v => { const old = l.filter(b => v.b.includes(b.id)); await saveMany('books', old.map(b => ({ ...b, genre: id }))); toast(plural(old.length, 'livro movido', 'livros movidos'), 'Desfazer', () => saveMany('books', old).catch(fail)); } });
+  },
   genre: id => {
-    const g = L.genre(id), mine = D.books.filter(b => b.genre === id).sort(byTitle), d = sheet(g.name, `${mine.length ? list(mine.map(b => bookRow(b, `<span class="end sub">${L.STATUS[b.status]}</span>`))) : `<p>Nenhum livro de ${esc(g.name.toLowerCase())} na estante ainda.</p>`}${L.GENRES.some(x => x.id === id) ? btn('Marcar os que já li', 'go:marcar/' + id, 'wide') : ''}<button class="btn ghost wide" data-ideas>Ver ideias na internet</button>`);
-    d.addEventListener('click', e => { if (e.target.closest('[data-ideas]')) { d.close(); addBook(id); } else if (e.target.closest('[data-a]')) d.close(); });
+    const g = L.genre(id), mine = D.books.filter(b => b.genre === id).sort(byTitle), d = sheet(g.name, `${mine.length ? list(mine.map(b => bookRow(b, `<span class="end sub">${L.STATUS[b.status]}</span>`))) : `<p>Nenhum livro de ${esc(g.name.toLowerCase())} na estante ainda.</p>`}${L.GENRES.some(x => x.id === id) ? btn('Marcar os que já li', 'go:marcar/' + id, 'wide') : ''}${L.custom().some(x => x.id === id) ? `${D.books.some(b => b.genre !== id) ? btn('Pôr livros da estante aqui', 'genrefill:' + id, 'wide') : ''}<button class="btn ghost wide" data-add>Adicionar livro novo</button>${btn('Renomear ou excluir', 'genreedit:' + id, 'ghost wide')}` : '<button class="btn ghost wide" data-ideas>Ver ideias na internet</button>'}`);
+    d.addEventListener('click', e => { if (e.target.closest('[data-ideas]')) { d.close(); addBook(id); } else if (e.target.closest('[data-add]')) { d.close(); newBook({ genre: id }); } else if (e.target.closest('[data-a]')) d.close(); });
   },
   draw: () => { const l = L.challenge(D.books, conf().genres, S.filter.rank || 'all').filter(g => !g.count); if (l.length) READ_ACTIONS.genre(l[Math.floor(Math.random() * l.length)].id); },
   translate: async () => {

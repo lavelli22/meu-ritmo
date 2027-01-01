@@ -8,6 +8,7 @@ import { reminders, buildIcs, startWatch } from './reminders.js';
 import { AREAS_SCREENS, AREA_ACTIONS } from './areas.js';
 import { EVOLUTION, EVO_ACTIONS, loadPhotos } from './evolution.js';
 import { PERIOD_SCREENS, PERIOD_ACTIONS, periodStats, periodCard } from './period.js';
+import { PLAN_SCREENS, PLAN_ACTIONS } from './plan.js';
 import { FIT_SCREENS, FIT_ACTIONS, fitCard, fitArea } from './fitness.js';
 import { READ_SCREENS, READ_ACTIONS, READ_EDITORS, readArea, readShort, openReading, bookPreset, migrateBooks } from './reading.js';
 import { SPEECH_SCREENS, SPEECH_ACTIONS, speechArea, speechShort, wipeTakes } from './speech.js';
@@ -289,7 +290,7 @@ export const A = {
   wipe: async () => { if (await ask('Apagar tudo?', 'Todos os registros, fotos e ajustes deste aparelho serão apagados. Sem um backup, não há como recuperar.', 'Continuar', true) && await ask('Tem certeza?', 'Esta é a última confirmação.', 'Apagar tudo', true)) { await wipe(); await wipeTakes(); toast('Dados apagados'); start(); } },
   onboard: () => onboard(),
 };
-Object.assign(A, AREA_ACTIONS, PERIOD_ACTIONS, FIT_ACTIONS, READ_ACTIONS, SPEECH_ACTIONS, MONEY_ACTIONS, EVO_ACTIONS);
+Object.assign(A, AREA_ACTIONS, PERIOD_ACTIONS, FIT_ACTIONS, PLAN_ACTIONS, READ_ACTIONS, SPEECH_ACTIONS, MONEY_ACTIONS, EVO_ACTIONS);
 const EDITORS = { ...READ_EDITORS, ...MONEY_EDITORS };
 async function pickRestore(input) {
   const f = input.files[0]; input.value = ''; if (!f) return;
@@ -325,7 +326,7 @@ function onboard() {
 }
 
 /* ================= ROTEADOR ================= */
-const ROUTES = { hoje, habitos, areas, lista, lembretes, ajustes, ...AREAS_SCREENS, ...PERIOD_SCREENS, ...FIT_SCREENS, ...READ_SCREENS, ...SPEECH_SCREENS, ...MONEY_SCREENS, ...EVOLUTION };
+const ROUTES = { hoje, habitos, areas, lista, lembretes, ajustes, ...AREAS_SCREENS, ...PERIOD_SCREENS, ...FIT_SCREENS, ...PLAN_SCREENS, ...READ_SCREENS, ...SPEECH_SCREENS, ...MONEY_SCREENS, ...EVOLUTION };
 const TABS = [['hoje', 'Hoje', 'sun'], ['agenda', 'Agenda', 'cal'], ['habitos', 'Hábitos', 'list'], ['areas', 'Áreas', 'grid'], ['evolucao', 'Evolução', 'chart']];
 export const route = () => { const [r, a] = location.hash.replace(/^#\/?/, '').split('/'); return ROUTES[r] ? [r, a] : ['hoje']; };
 export function render() {

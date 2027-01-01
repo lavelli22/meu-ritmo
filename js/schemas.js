@@ -1,7 +1,7 @@
 // Descrição de cada tipo de registro: campos do formulário, título e detalhe nas listas, busca e CSV.
 import { D, get, save, saveSettings, remove, related } from './db.js';
 import { addDays, sleepMinutes, hm, medStock, goalAt, cycleInfo } from './calc.js';
-import { GENRES, RETIRED, OTHER, STATUS, TAGS, REASONS, genre, authors } from './reading-logic.js';
+import { allGenres, newGenre, sameGenre, ownFrom, RETIRED, OTHER, STATUS, TAGS, REASONS, genre, authors } from './reading-logic.js';
 import { translate, define } from './reading-api.js';
 import { esc, form, ask, toast, fail, today, fRel, fDate, fShort, num, dur, plural, DOW3 } from './ui.js';
 
@@ -27,6 +27,16 @@ const notes = (x = {}) => ({ k: 'notes', label: 'Observações', type: 'textarea
 const products = area => () => D.products.filter(p => !area || p.area === area).map(p => [p.id, p.name]);
 const bookOpts = () => [...D.books].sort((a, b) => (b.status === 'lendo') - (a.status === 'lendo') || a.title.localeCompare(b.title)).map(b => [b.id, b.title]);
 const name = (type, id) => get(type, id)?.name || get(type, id)?.title || '';
+
+/* ---------- Biblioteca: categorias criadas pela pessoa ---------- */
+ownFrom(() => D.settings.reading?.custom || []);
+// Cria a categoria (ou devolve a que já existe com esse nome) e a inclui na cartela de gêneros.
+export async function addGenre(name) {
+  const old = sameGenre(name); if (old) return old.id;
+  const r = D.settings.reading || {}, g = newGenre(name);
+  await saveSettings({ reading: { ...r, custom: [...(r.custom || []), g], ...(r.genres ? { genres: [...r.genres, g.id] } : {}) } }, true); return g.id;
+}
+const NEW = '+';
 
 /* ---------- Biblioteca: avaliação do livro e consultas na internet ---------- */
 const five = [['0', '–'], ['1', '1'], ['2', '2'], ['3', '3'], ['4', '4'], ['5', '5']];
@@ -179,10 +189,12 @@ export const SCH = {
       { k: 'title', label: 'Título', required: true }, { k: 'author', label: 'Autor', hint: 'Mais de um? Separe com ponto e vírgula.' },
       { k: 'status', label: 'Situação', type: 'chips', required: true, def: 'lendo', options: Object.entries(STATUS) },
       { k: 'pages', label: 'Total de páginas', type: 'number', int: true, min: 0, max: 20000 }, { k: 'page', label: 'Página atual', type: 'number', int: true, min: 0, max: 20000, check: (x, v) => (x && v.pages && x > v.pages ? 'É maior que o total de páginas.' : ''), hint: 'A página informada aqui não conta como leitura de hoje. Para contar, use “Registrar leitura”.' },
-      { k: 'genre', label: 'Gênero', type: 'select', none: 'Escolher', options: () => [...GENRES, ...RETIRED.filter(g => D.books.some(b => b.genre === g.id)), OTHER].map(g => [g.id, g.name]) },
+      { k: 'genre', label: 'Gênero ou categoria', type: 'select', none: 'Escolher', options: () => [...[...allGenres(), ...RETIRED.filter(g => D.books.some(b => b.genre === g.id)), OTHER].map(g => [g.id, g.name]), [NEW, '+ Criar categoria nova']] },
+      { k: 'newGenre', label: 'Nome da categoria', required: true, ph: 'Ex.: Dark romance', show: v => v.genre === NEW, check: x => (x && x.length > 40 ? 'Use até 40 letras.' : '') },
       { k: 'start', label: 'Início', type: 'date', check: notFuture, show: v => v.status !== 'quero' }, { k: 'end', label: 'Fim', type: 'date', show: v => v.status === 'lido' || v.status === 'parei', check: (x, v) => (x && v.start && x < v.start ? 'O fim vem antes do início.' : notFuture(x)), hint: 'Sem a data do fim, o livro lido entra só no ranking “Sempre”.' },
       ...RATE.map(f => ({ ...f, show: v => v.status !== 'quero' })), notes({ label: 'Anotações' }),
     ],
+    before: async ({ newGenre, ...v }) => ({ ...v, genre: v.genre === NEW ? await addGenre(newGenre) : v.genre }),
     from: v => ({ ...v, page: v.status === 'lido' && v.pages ? v.pages : v.page || 0, pages: v.pages || 0, rating: +v.rating || 0, diff: +v.diff || 0 }),
     title: r => r.title, sub: r => [authors(r).join(', '), STATUS[r.status], genre(r.genre)?.name].filter(Boolean).join(' · '),
   },
@@ -315,6 +327,7 @@ export function edit(type, id, preset = {}, after) {
     onSave: async v => {
       const bad = s.check?.(v, id);
       if (bad) { toast(bad, null, null, 5000); return false; }
+      if (s.before) v = await s.before(v);
       const rec = await save(type, { ...preset, ...old, ...(s.from ? s.from(v, old) : v) });
       toast(old ? 'Alteração salva' : 'Registro salvo'); after?.(rec);
     },

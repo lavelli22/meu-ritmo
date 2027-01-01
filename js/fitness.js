@@ -4,17 +4,19 @@ import { D, get, saveMany, saveSettings, remove } from './db.js';
 import { SCH, edit, MODS } from './schemas.js';
 import { $, $$, esc, icon, today, num, dur, fDate, fShort, fRel, fMonth, plural, parseNum, toast, fail, sheet, ask, form, bars, line, meter, ring } from './ui.js';
 import { S, page, card, seg, segv, add, empty, btn, stat, listOf, recent, fmtW, waterButtons, render, go, markLinked } from './app.js';
-import { WORKOUTS, FOODS, MEALS, MENU, WEEKEND, RECIPES } from './fitness-data.js';
+import { how } from './guide.js';
+import { liftOf, planCard, planLine, planShort } from './plan.js';
+import { WORKOUTS, OLD, FOODS, MEALS, MENU, WEEKEND, RECIPES } from './fitness-data.js';
 
 /* ================= DADOS ================= */
 const GOALS = { cardio: 45, sleep: 8, prot: 120, kcal: 1700, carb: 180, gord: 55, week: 5 };
 const goalsOf = () => ({ ...GOALS, ...D.settings.fit });
-const date = () => S.fit || today();
+export const date = () => S.fit || today();
 const dayRec = d => C.on(D, 'fitDays', d)[0];
-const day = d => dayRec(d) || {};
+export const day = d => dayRec(d) || {};
 const log = (d, ex) => C.on(D, 'liftLogs', d).find(l => l.exId === ex);
 const mealsOn = d => C.on(D, 'mealLogs', d);
-const plan = () => (D.workouts.length ? [...D.workouts].sort((a, b) => a.order - b.order) : WORKOUTS);
+export const plan = () => (D.workouts.length ? [...D.workouts].sort((a, b) => a.order - b.order) : WORKOUTS);
 const okSets = l => (l?.sets || []).filter(s => s?.ok);
 const setCount = e => parseInt(e.r, 10) || 3;
 const volume = d => C.sum(C.on(D, 'liftLogs', d).flatMap(okSets).map(s => (s.kg || 0) * (s.rep || 0)));
@@ -41,7 +43,7 @@ const cardioMet = d => (day(d).cardio || 0) >= goalsOf().cardio;
 /* As gravações entram em fila: cada uma parte do que a anterior deixou, mesmo com toques rápidos. */
 let queue = Promise.resolve();
 const run = f => { const p = queue.then(f); queue = p.catch(() => {}); return p; };
-const saveDay = (d, patch, quiet) => run(() => { const r = dayRec(d) || { date: d, mod: [] }; return saveMany('fitDays', [{ ...r, ...(typeof patch === 'function' ? patch(r) : patch) }], quiet); });
+export const saveDay = (d, patch, quiet) => run(() => { const r = dayRec(d) || { date: d, mod: [] }; return saveMany('fitDays', [{ ...r, ...(typeof patch === 'function' ? patch(r) : patch) }], quiet); });
 const saveLog = (d, ex, change, quiet) => run(async () => {
   const old = log(d, ex.id), l = { date: d, exId: ex.id, workoutId: current().id, ...old, name: ex.n, sets: (old?.sets || []).map(s => ({ ...s })) };
   change(l);
@@ -50,6 +52,11 @@ const saveLog = (d, ex, change, quiet) => run(async () => {
   await saveMany('liftLogs', [l], quiet);
   if (d === today() && !day(d).t0) await saveMany('fitDays', [{ date: d, mod: [], ...dayRec(d), t0: Date.now() }], true);
 });
+// Quantos exercícios do treino foram concluídos no dia.
+export const liftDone = (w, d) => w.ex.filter(e => okSets(log(d, e.id)).length >= setCount(e)).length;
+// Quem já tinha mudado os treinos escolhe se quer os novos; nada é trocado sem pedir.
+export const hasNew = () => D.settings.fitPlan !== 'own' && D.workouts.length > 0 && WORKOUTS.some(w => D.workouts.find(x => x.id === w.id)?.v !== w.v);
+export const newCard = () => (hasNew() ? card('Treinos revisados', `<p>Há uma versão nova dos treinos A a E, sem exercícios repetidos e combinada com a corrida. Os seus treinos personalizados continuam como estão até você trocar.</p><div class="row2">${btn('Usar os novos', 'fitnew')}${btn('Manter os meus', 'fitown', 'ghost')}</div>`) : '');
 const savePlan = change => run(async () => {
   const p = structuredClone(plan()); if (change(p) === false) return;
   await saveMany('workouts', p.map((w, i) => ({ ...w, order: i })));
@@ -75,6 +82,7 @@ const protLine = d => { const v = protein(d), g = goalsOf().prot; return `<div c
 function dia(d) {
   const g = goalsOf(), r = day(d), ws = C.weekStart(d), w = C.waterTotal(D, d), wg = C.waterGoal(D, d), sl = sleepHours(d);
   return `<section class="hero" id="fithero">${hero(d)}</section>
+  ${planCard(d)}
   ${card('Semana', `<div class="cells">${C.range(ws, C.addDays(ws, 6)).map((x, i) => cell(x, 'STQQSSD'[i], x === d)).join('')}</div>${legend}`)}
   ${card('Treinei', `<div class="togs">${MODS.map(m => `<button data-a="fitmod:${m}" aria-pressed="${!!r.mod?.includes(m)}">${m}</button>`).join('')}</div>${btn('Abrir treino de musculação', 'seg:fit~treino', 'ghost wide')}`)}
   ${card('Cardio', `<div class="big"><b>${num(r.cardio || 0)} min</b><span>de ${num(g.cardio)} min</span></div>${meter((r.cardio || 0) / g.cardio, 'Cardio')}<div class="quickwater five">${[5, 10, 15, 30, -5].map(n => `<button data-a="fitcardio:${n}" aria-label="${n > 0 ? 'Somar' : 'Tirar'} ${Math.abs(n)} minutos">${n > 0 ? '+' : '−'}${Math.abs(n)}</button>`).join('')}</div>`)}
@@ -90,6 +98,7 @@ function dia(d) {
 function current() {
   const p = plan(), d = date(), id = S.wk || C.on(D, 'liftLogs', d)[0]?.workoutId;
   if (id && p.some(w => w.id === id)) return p.find(w => w.id === id);
+  const due = liftOf(d); if (due) return due;
   const last = D.liftLogs.filter(l => l.date < d && okSets(l).length).sort((a, b) => b.date.localeCompare(a.date))[0], i = p.findIndex(w => w.id === last?.workoutId);
   return p[(i + 1) % p.length];
 }
@@ -101,14 +110,15 @@ function exHead(e, i, w, d) {
 }
 const inField = v => esc(v === null || v === undefined ? '' : String(v).replace('.', ','));
 function treino(d) {
-  const w = current(), done = w.ex.filter(e => okSets(log(d, e.id)).length >= setCount(e)).length, ed = S.fitEdit;
-  return `<div class="filters">${plan().map(x => `<button data-a="fitwk:${esc(x.id)}" aria-pressed="${x.id === w.id}" aria-label="${esc(x.name)}">${esc(x.name.split(' · ')[0])}</button>`).join('')}</div>
+  const w = current(), done = liftDone(w, d), ed = S.fitEdit;
+  return `${newCard()}<div class="filters">${plan().map(x => `<button data-a="fitwk:${esc(x.id)}" aria-pressed="${x.id === w.id}" aria-label="${esc(x.name)}">${esc(x.name.split(' · ')[0])}</button>`).join('')}</div>
   ${card(w.name, `<div class="goalrow"><span>Exercícios concluídos</span><b>${done} de ${w.ex.length}</b></div>${meter(done / (w.ex.length || 1), 'Exercícios')}<p class="lbl">Descanso</p><div class="quickwater three">${[60, 90, 120].map(s => `<button data-a="fitrest:${s}">${s} s</button>`).join('')}</div>${ed ? `<div class="linkrow"><button class="link" data-a="fitwname">Renomear</button><button class="link" data-a="fitwcopy">Duplicar</button><button class="link" data-a="fitex:">${icon('plus')}Exercício</button>${plan().length > 1 ? '<button class="link" data-a="fitwdel">Excluir treino</button>' : ''}</div>` : ''}`, `<button class="link" data-a="fitedit">${ed ? 'Concluir edição' : 'Editar'}</button>`)}
   ${w.ex.map((e, i) => {
     const l = log(d, e.id), n = Math.max(setCount(e), l?.sets?.length || 0);
     return `<section class="card ex"><div class="exh" data-head="${esc(e.id)}">${exHead(e, i, w, d)}</div>
+    <button class="link howto" data-a="how:${esc(e.n)}~${esc(e.r)}" aria-label="Como fazer ${esc(e.n)}">${icon('search')}Como fazer</button>
     ${ed ? `<div class="linkrow"><button class="link" data-a="fitex:${esc(e.id)}">Editar exercício</button>${i ? `<button class="link" data-a="fitup:${esc(e.id)}">Subir</button>` : ''}</div>` : ''}
-    <div class="sets">${Array.from({ length: n }, (_, j) => { const s = l?.sets?.[j] || {}, k = `${esc(e.id)}~${j}`; return `<div><span>${j + 1}ª</span><input inputmode="decimal" autocomplete="off" placeholder="kg" aria-label="${esc(e.n)}, ${j + 1}ª série, carga em kg" data-set="${k}~kg" value="${inField(s.kg)}"><input inputmode="numeric" autocomplete="off" placeholder="reps" aria-label="${esc(e.n)}, ${j + 1}ª série, repetições" data-set="${k}~rep" value="${inField(s.rep)}"><button class="tick ${s.ok ? 'done' : ''}" data-a="fitset:${k}" aria-pressed="${!!s.ok}" aria-label="Concluir ${j + 1}ª série de ${esc(e.n)}">${icon('check')}</button></div>`; }).join('')}</div>
+    <div class="sets">${Array.from({ length: n }, (_, j) => { const s = l?.sets?.[j] || {}, k = `${esc(e.id)}~${j}`; return `<div><span>${j + 1}ª</span><input inputmode="decimal" autocomplete="off" placeholder="kg" aria-label="${esc(e.n)}, ${j + 1}ª série, carga em kg" data-set="${k}~kg" value="${inField(s.kg)}"><input inputmode="numeric" autocomplete="off" placeholder="${/\d s\b/.test(e.r) ? 'seg' : 'reps'}" aria-label="${esc(e.n)}, ${j + 1}ª série, ${/\d s\b/.test(e.r) ? 'segundos' : 'repetições'}" data-set="${k}~rep" value="${inField(s.rep)}"><button class="tick ${s.ok ? 'done' : ''}" data-a="fitset:${k}" aria-pressed="${!!s.ok}" aria-label="Concluir ${j + 1}ª série de ${esc(e.n)}">${icon('check')}</button></div>`; }).join('')}</div>
     <details ${['rir', 'rpe', 'pain', 'obs'].some(k => l?.[k]) || S.fitOpen === e.id ? 'open' : ''}><summary>Esforço, dor e observações</summary><div class="fitgrid">${[['rir', 'RIR (reps na reserva)'], ['rpe', 'RPE (esforço 0–10)'], ['pain', 'Dor ou desconforto'], ['obs', 'Observações']].map(([k, t]) => `<label class="fitfld">${t}<input autocomplete="off" maxlength="300" data-lx="${esc(e.id)}~${k}" value="${esc(l?.[k])}"></label>`).join('')}</div></details>
     ${e.bi && i < w.ex.length - 1 ? '' : `<button class="link" data-a="fitrest:${S.restSec || 60}">Descansar ${S.restSec || 60} s</button>`}</section>`;
   }).join('') || empty('Este treino está vazio. Toque em Editar para incluir exercícios.')}
@@ -205,9 +215,9 @@ function treinos() {
 // Resumo na tela Hoje.
 export function fitCard(d) {
   const r = day(d), g = goalsOf(), e = eaten(d), done = r.mod?.join(', ');
-  return card('Treino e dieta', `<div class="pair"><button data-a="fitopen:dia~${d}">${icon('run')}<b>Treino</b><span>${esc(done || 'sem registro')} · cardio ${num(r.cardio || 0)} de ${num(g.cardio)} min</span></button><button data-a="fitopen:dieta~${d}">${icon('leaf')}<b>Dieta</b><span>${num(e[0])} de ${num(g.kcal)} kcal · proteína ${num(protein(d))} g</span></button></div>`);
+  return card('Treino e dieta', `${planLine(d)}<div class="pair"><button data-a="fitopen:dia~${d}">${icon('run')}<b>Treino</b><span>${esc(done || 'sem registro')} · cardio ${num(r.cardio || 0)} de ${num(g.cardio)} min</span></button><button data-a="fitopen:dieta~${d}">${icon('leaf')}<b>Dieta</b><span>${num(e[0])} de ${num(g.kcal)} kcal · proteína ${num(protein(d))} g</span></button></div>`);
 }
-export const fitArea = (d = today()) => { const m = day(d).mod; return m?.length ? m.join(', ') : 'registrar treino'; };
+export const fitArea = (d = today()) => { const m = day(d).mod; return m?.length ? m.join(', ') : planShort(d) || 'registrar treino'; };
 const setDate = d => { S.fit = d >= today() ? null : d; S.wk = null; S.menuDay = null; };
 const findEx = id => current().ex.find(e => e.id === id);
 const exFields = [{ k: 'n', label: 'Exercício', required: true }, { k: 'sets', label: 'Séries', type: 'number', int: true, required: true, min: 1, max: 12, def: 3 }, { k: 'reps', label: 'Repetições', required: true, def: '8–12', ph: 'Ex.: 8–12' }, { k: 'bi', type: 'toggle', label: 'Bi-set', text: 'Fazer em bi-set com o próximo' }];
@@ -215,6 +225,14 @@ const newId = () => 'e' + Date.now().toString(36) + Math.random().toString(36).s
 
 export const FIT_SCREENS = { treinos };
 export const FIT_ACTIONS = {
+  how: (name, dose) => how(name, dose),
+  fitown: async () => { await saveSettings({ fitPlan: 'own' }); toast('Seus treinos continuam como estão'); },
+  fitnew: async () => {
+    if (!(await ask('Usar os treinos novos?', 'Os treinos A a E passam para a versão nova. Treinos que você criou ficam, e as cargas já registradas continuam no histórico.', 'Usar os novos'))) return;
+    const old = structuredClone(D.workouts), ids = new Set(WORKOUTS.map(w => w.id)), rest = old.filter(w => !ids.has(w.id)).sort((a, b) => a.order - b.order);
+    await run(() => saveMany('workouts', [...WORKOUTS.map(w => ({ ...old.find(x => x.id === w.id), ...w })), ...rest].map((w, i) => ({ ...w, order: i })))); S.wk = null; render();
+    toast('Treinos atualizados', 'Desfazer', () => run(async () => { for (const w of WORKOUTS) if (!old.some(x => x.id === w.id)) await remove('workouts', w.id); await saveMany('workouts', old); }).catch(fail), 8000);
+  },
   fitgo: d => { setDate(d); render(); }, fitday: d => { setDate(d); S.seg.fit = 'dia'; render(); scrollTo(0, 0); }, fitopen: (tab, d) => { setDate(d); S.seg.fit = tab; go('treinos'); },
   fitmod: async m => {
     const d = date(); await saveDay(d, r => ({ mod: r.mod?.includes(m) ? r.mod.filter(x => x !== m) : [...(r.mod || []), m] }));
@@ -271,10 +289,12 @@ export async function importMaromba(o) {
   const t = today(), p = structuredClone(plan()), ids = new Map(), names = new Map(), isDate = d => /^\d{4}-\d\d-\d\d$/.test(d) && d <= t && !Number.isNaN(Date.parse(d));
   // Treinos: o que tem o mesmo nome é aproveitado; o que só existe no maromba é acrescentado.
   for (const w of o.w) {
-    const name = str(w?.name, 200) || 'Treino'; let mine = p.find(x => x.name === name);
+    const name = str(w?.name, 200) || 'Treino', was = OLD[name]; let mine = p.find(x => (was ? x.id === was[0] : x.name === name));
     if (!mine) p.push(mine = { id: 'w' + newId(), name, ex: [] });
     for (const e of w?.ex || []) {
-      const n = str(e.n, 200) || 'Exercício', same = mine.ex.find(x => x.n === n), known = ids.get(e.id);
+      const n = str(e.n, 200) || 'Exercício', same = mine.ex.find(x => x.n === n), known = ids.get(e.id), i = was ? was[1].indexOf(n) : -1;
+      // Exercício padrão de antes: o treino daqui fica como está, só as cargas são ligadas a ele.
+      if (i >= 0) { if (!known) ids.set(e.id, same?.id || `${was[0]}e${i + 1}`); names.set(e.id, n); continue; }
       if (!same) mine.ex.push({ id: known || newId(), n, r: str(e.r, 60) || '3×10', bi: !!e.bi }); else Object.assign(same, { r: str(e.r, 60) || same.r, bi: !!e.bi });
       if (!known) ids.set(e.id, (same || mine.ex[mine.ex.length - 1]).id);
       names.set(e.id, n);

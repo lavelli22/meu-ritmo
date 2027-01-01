@@ -1,13 +1,31 @@
 // Conteúdo que veio do maromba: treinos A a E, alimentos, cardápio da semana e receitas.
-// Cada exercício: nome, séries×repetições e se é bi-set com o próximo.
+// Cada exercício: nome, número, séries×repetições e se é bi-set com o próximo.
+// O número depois do nome mantém o histórico de cargas de quem já usava os treinos anteriores.
 const W = [
-  ['A · Posteriores e glúteos', [['Elevação pélvica (pico 1s)', '4×6–8'], ['Abdominal na polia ajoelhada', '3×15–20'], ['Stiff/RDL', '4×6–8'], ['Panturrilha em pé', '3×15–20'], ['Flexora sentada', '4×6–8'], ['Abdução na polia', '4×6–8']]],
-  ['B · Superiores', [['Barra fixa (progressão)', '4×3–8', 1], ['Supino inclinado halteres 30°', '4×6–8'], ['Remada curvada pronada', '3×6–8', 1], ['Crossover polia baixa', '3×6–8'], ['Elevação lateral', '3×8–12', 1], ['Desenvolvimento halteres', '3×6–8'], ['Crucifixo inverso', '3×6–8', 1], ['Rosca direta barra', '3×8'], ['Tríceps francês', '3×8', 1], ['Rosca Scott', '3×8'], ['Tríceps pulley', '3×8']]],
-  ['C · Quadríceps e posteriores', [['Agachamento livre', '4×8–12'], ['Leg press', '4×8'], ['Ab rollout / prancha dinâmica', '4×12'], ['Panturrilha em pé', '4×15–20'], ['Cadeira extensora (negativa 2s)', '4×8'], ['Mesa flexora', '4×8–12']]],
-  ['D · Superiores', [['Supino reto halteres', '3×8–12', 1], ['Remada unilateral', '3×8–12'], ['Voador', '3×8–12', 1], ['Puxada pronada', '3×8–12'], ['Desenvolvimento halteres', '3×8–12', 1], ['Face pull', '3×8–12'], ['Elevação lateral', '3×8–12', 1], ['Tríceps testa', '3×8–12'], ['Rosca martelo', '3×8–12']]],
-  ['E · Inferiores e abdômen', [['Afundo (apoio de trás)', '4×8'], ['Flexão de quadril na barra', '4×6–12'], ['Elevação de quadril', '4×8'], ['Panturrilha em pé', '3×15–20'], ['Extensão de quadril cruzando', '4×6–8'], ['Cadeira extensora', '3×8–12'], ['Abdução sentada', '3×8'], ['Stiff unilateral', '3×8']]],
+  ['mw1', 'A · Posteriores e glúteos', [['Elevação pélvica (pico 1s)', 1, '4×6–8'], ['Stiff/RDL', 3, '3×6–8'], ['Flexora sentada', 5, '3×8–10'], ['Abdução na polia', 6, '3×10–12'], ['Panturrilha em pé', 4, '3×12–15'], ['Abdominal na polia ajoelhada', 2, '3×12–15']]],
+  ['mw2', 'B · Superiores', [['Barra fixa (progressão)', 1, '4×3–8', 1], ['Supino inclinado halteres 30°', 2, '4×6–8'], ['Remada com peito apoiado', 12, '3×8–10', 1], ['Crossover polia baixa', 4, '3×8–12'], ['Elevação lateral', 5, '3×10–15', 1], ['Crucifixo inverso', 7, '3×10–15'], ['Rosca direta barra', 8, '3×8–10', 1], ['Tríceps francês', 9, '3×8–10']]],
+  ['mw3', 'C · Quadríceps e core', [['Agachamento livre', 1, '4×6–10'], ['Leg press', 2, '3×8–10'], ['Cadeira extensora (negativa 2s)', 5, '3×10–12'], ['Mesa flexora', 6, '3×8–12'], ['Panturrilha sentada', 7, '3×15–20'], ['Ab rollout / prancha dinâmica', 3, '3×8–12']]],
+  ['mw5', 'D · Força para correr', [['Agachamento búlgaro', 9, '3×8–10/perna'], ['Stiff unilateral', 8, '3×8–10/perna'], ['Extensão de quadril na polia', 5, '3×10–12/perna'], ['Step-down lateral', 10, '2×10/perna'], ['Flexão de quadril na barra', 2, '3×6–12'], ['Panturrilha unilateral em pé', 11, '3×12–15/perna'], ['Elevação da ponta do pé (tibial)', 12, '2×15–20'], ['Prancha Copenhagen', 13, '2×15–25 s/lado']]],
+  ['mw4', 'E · Superiores', [['Supino reto halteres', 1, '3×8–12', 1], ['Remada unilateral', 2, '3×8–12'], ['Puxada pronada', 4, '3×8–12', 1], ['Desenvolvimento halteres', 5, '3×8–12'], ['Face pull', 6, '3×12–15', 1], ['Elevação lateral', 7, '3×10–15'], ['Tríceps testa', 8, '3×8–12', 1], ['Rosca martelo', 9, '3×8–12']]],
 ];
-export const WORKOUTS = W.map(([name, ex], i) => ({ id: `mw${i + 1}`, name, order: i, ex: ex.map(([n, r, bi], j) => ({ id: `mw${i + 1}e${j + 1}`, n, r, bi: !!bi })) }));
+export const WORKOUTS = W.map(([id, name, ex], i) => ({ id, name, order: i, v: 2, ex: ex.map(([n, k, r, bi]) => ({ id: `${id}e${k}`, n, r, bi: !!bi })) }));
+// Treinos da versão anterior: servem para reconhecer exercícios e cargas que vêm do maromba.
+export const OLD = {
+  'A · Posteriores e glúteos': ['mw1', ['Elevação pélvica (pico 1s)', 'Abdominal na polia ajoelhada', 'Stiff/RDL', 'Panturrilha em pé', 'Flexora sentada', 'Abdução na polia']],
+  'B · Superiores': ['mw2', ['Barra fixa (progressão)', 'Supino inclinado halteres 30°', 'Remada curvada pronada', 'Crossover polia baixa', 'Elevação lateral', 'Desenvolvimento halteres', 'Crucifixo inverso', 'Rosca direta barra', 'Tríceps francês', 'Rosca Scott', 'Tríceps pulley']],
+  'C · Quadríceps e posteriores': ['mw3', ['Agachamento livre', 'Leg press', 'Ab rollout / prancha dinâmica', 'Panturrilha em pé', 'Cadeira extensora (negativa 2s)', 'Mesa flexora']],
+  'D · Superiores': ['mw4', ['Supino reto halteres', 'Remada unilateral', 'Voador', 'Puxada pronada', 'Desenvolvimento halteres', 'Face pull', 'Elevação lateral', 'Tríceps testa', 'Rosca martelo']],
+  'E · Inferiores e abdômen': ['mw5', ['Afundo (apoio de trás)', 'Flexão de quadril na barra', 'Elevação de quadril', 'Panturrilha em pé', 'Extensão de quadril cruzando', 'Cadeira extensora', 'Abdução sentada', 'Stiff unilateral']],
+};
+export const CHANGES = [
+  ['Corrida forte e perna pesada no mesmo dia', 'Segunda e quarta puxam; os outros dias aliviam. Quinta tem perna, mas leve e com foco em firmeza. Assim o corpo recupera entre um dia duro e outro.'],
+  ['Sexta sem perna', 'Os superiores ficaram na sexta para você chegar com as pernas descansadas ao longão de sábado.'],
+  ['O antigo E virou o D, Força para correr', 'Juntou o que protege joelho, canela e quadril: búlgaro, stiff unilateral, step-down, tibial, panturrilha unilateral e prancha Copenhagen. Afundo, abdução sentada e a segunda elevação pélvica repetiam o que já está nos outros dias.'],
+  ['Remada curvada virou remada com peito apoiado', 'Poupa a lombar, que já trabalha no stiff e no agachamento.'],
+  ['Menos séries repetidas', 'Saíram voador, rosca Scott, tríceps pulley e um dos desenvolvimentos de ombro. Cada músculo continua sendo treinado duas vezes na semana.'],
+  ['Panturrilha dividida em três tipos', 'Em pé, sentada e unilateral. A sentada treina o sóleo, o que mais segura a passada.'],
+  ['Saltos aos poucos', 'Um bloco curto na quarta. Os saltinhos só entram na 5ª semana. Salto alternado em afundo e deslocamento entre cones ficaram de fora: exigem muito e ajudam pouco na esteira.'],
+];
 
 // Por 100 g (ou ml), alimento pronto: kcal, proteína, carboidrato, gordura; a letra agrupa os que podem ser trocados entre si.
 export const FOODS = {
